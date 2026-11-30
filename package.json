@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postman:generar": "node scripts/generar_coleccion_postman.mjs",
+    "postman:correr": "node scripts/ejecutar_coleccion.mjs"
   },
   "keywords": [],
   "author": "",
