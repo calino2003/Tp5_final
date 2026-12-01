@@ -37,6 +37,7 @@ function armarExpect(actual) {
     chain.that = chain;
     chain.is = chain;
     chain.has = chain;
+    chain.have = chain;   // .to.not.have.property(...) / .to.have.lengthOf(...)
     Object.defineProperty(chain, 'not', {
         get() { negate = true; return chain; }
     });
@@ -58,6 +59,19 @@ function armarExpect(actual) {
         return chain;
     };
     chain.lengthOf = (n) => { ok(actual.length === n, `esperaba longitud ${n}`); return chain; };
+    // .property("campo") -> que el objeto tenga ese campo (ej: no tener "password")
+    chain.property = (n) => {
+        const obj = (actual !== null && typeof actual === 'object') ? actual : {};
+        ok(Object.prototype.hasOwnProperty.call(obj, n), `esperaba la propiedad ${n}`);
+        return chain;
+    };
+    // .true / .false (para expresiones como .some(...).to.be.false)
+    Object.defineProperty(chain, 'true', {
+        get() { ok(actual === true, 'esperaba true'); return chain; }
+    });
+    Object.defineProperty(chain, 'false', {
+        get() { ok(actual === false, 'esperaba false'); return chain; }
+    });
     return chain;
 }
 
@@ -74,7 +88,8 @@ function pm(response, varsRef) {
             json: () => response.json
         },
         collectionVariables: {
-            set(k, v) { varsRef[k] = v; vars[k] = v; }
+            set(k, v) { varsRef[k] = v; vars[k] = v; },
+            get(k) { return k in vars ? vars[k] : undefined; }
         }
     };
 }

@@ -249,14 +249,30 @@ model proveedores {
   @@index([id_localidad], map: "fk_proveedores_localidad")
 }
 
+// [TP5 SEGURIDAD] Tabla de usuarios para login + roles (RBAC).
+// `password` guarda SIEMPRE el hash bcrypt, nunca la contraseña en texto plano.
+// La relación con empleados es 1:1 (FK con UNIQUE): un empleado tiene a lo sumo
+// una cuenta, así quien opera el sistema queda vinculado a un empleado real.
 model usuario {
-  id_usuario  Int        @id @default(autoincrement())
-  id_empleado Int?       @unique(map: "uq_usuario_empleado")
-  username    String     @unique @db.VarChar(50)
-  password    String     @db.VarChar(255)
-  email       String?    @db.VarChar(100)
-  rol         String     @default("operador") @db.VarChar(30)
-  empleados   empleados? @relation(fields: [id_empleado], references: [id_empleado], onDelete: Restrict, map: "fk_usuario_empleado")
+  id_usuario  Int          @id @default(autoincrement())
+  id_empleado Int?         @unique(map: "uq_usuario_empleado")
+  username    String       @unique @db.VarChar(50)
+  password    String       @db.VarChar(255)
+  email       String?      @db.VarChar(100)
+  rol         rol_usuario  @default(operador)
+  activo      Boolean      @default(true)
+  created_at  DateTime     @default(now())
+  updated_at  DateTime     @updatedAt
+  empleados   empleados?   @relation(fields: [id_empleado], references: [id_empleado], onDelete: Restrict, map: "fk_usuario_empleado")
+}
+
+// [TP5 SEGURIDAD] Catálogo cerrado de roles.
+// Antes era un VARCHAR(30) libre: cualquier string pasaba. Con el ENUM, la BD
+// también rechaza roles fuera del catálogo (defensa en profundidad).
+enum rol_usuario {
+  admin
+  operador
+  lectura
 }
 
 enum pedidos_estado {

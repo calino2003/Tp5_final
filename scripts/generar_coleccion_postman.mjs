@@ -18,7 +18,7 @@ const devuelveId = (campo) => `pm.test("Devuelve el id creado", function () { pm
 const guardaId = (variable, campo) => `pm.collectionVariables.set(${JSON.stringify(variable)}, pm.response.json().${campo});`;
 
 function R(name, method, raw, opts = {}) {
-    const { body, desc, tests = [], save = [] } = opts;
+    const { body, desc, tests = [], save = [], sinToken = false, tokenInvalido = null, conToken = 'token' } = opts;
     const url = { raw, host: ['{{baseUrl}}'] };
     const pathPart = raw.replace('{{baseUrl}}', '');
     const [p, q] = pathPart.split('?');
@@ -32,12 +32,19 @@ function R(name, method, raw, opts = {}) {
     const request = { method, header: [], url };
     if (desc) request.description = desc;
     if (body !== undefined) {
-        request.header = [{ key: 'Content-Type', value: 'application/json' }];
+        request.header.push({ key: 'Content-Type', value: 'application/json' });
         request.body = {
             mode: 'raw',
             raw: typeof body === 'string' ? body : JSON.stringify(body, null, 2),
             options: { raw: { language: 'json' } }
         };
+    }
+    // [TP5 SEGURIDAD] Si la ruta no es pública, el request lleva el token
+    // que guardó el login (carpeta 00). `conToken` elige cuál: 'token' (admin)
+    // o 'token_operador' para probar el 403. `sinToken` y `tokenInvalido` son
+    // para los casos negativos: sin header y con una firma falsa.
+    if (!esPublica(method, pathDe(raw)) && !sinToken) {
+        request.header.push({ key: 'Authorization', value: `Bearer ${tokenInvalido ?? `{{${conToken}}}`}` });
     }
     const exec = [...tests, ...save];
     const item = { name: `${String(++n).padStart(3, '0')} · ${name}`, request };
@@ -47,11 +54,37 @@ function R(name, method, raw, opts = {}) {
 
 const folder = (name, description, items) => ({ name, description, item: items });
 
+// ---------------------------------------------------------------- auth --
+// [TP5 SEGURIDAD] Regla de acceso replicada desde src/app.ts y los routers.
+// Si cambia qué ruta es pública, hay que cambiarla acá también: la función
+// decide si el request lleva `Authorization: Bearer {{token}}` o no.
+//
+//   PÚBLICAS (sin token):
+//     - GET /api/ping                       (health check)
+//     - POST /api/auth/login                (es el que ENTREGA el token)
+//     - GET /api/paises|provincias|localidades|productos  (catálogos de lectura)
+//     - el 404 de ruta inexistente, que no depende del token
+//   PRIVADAS: todo lo demás, incluidas las escrituras de territorio y
+//   productos, y GET /api/productos/estadisticas (es información interna).
+function esPublica(method, path) {
+    if (path === '/api/ping') return true;
+    if (path.startsWith('/api/ruta-que-no-existe')) return true;
+    if (method === 'POST' && path === '/api/auth/login') return true;
+    if (method !== 'GET') return false;
+    if (path.startsWith('/api/productos/')) return path === '/api/productos' || !path.endsWith('/estadisticas');
+    return /^\/api\/(paises|provincias|localidades)(\/|$)/.test(path);
+}
+
+// Extrae la parte del path (sin el {{baseUrl}} ni la query) para esPublica()
+function pathDe(raw) {
+    return raw.replace('{{baseUrl}}', '').split('?')[0];
+}
+
 // ---------------------------------------------------------------- carpetas --
 
 const sanidad = folder(
-    '00 · Sanidad',
-    'Corré esta carpeta primero. Si el ping falla, el servidor o la base no están levantados.',
+    '01 · Sanidad',
+    'Corré esta carpeta después del login. Si el ping falla, el servidor o la base no están levantados.',
     [
         R('Ping – conexión a MySQL', 'GET', '{{baseUrl}}/api/ping', {
             desc: 'GET /api/ping → 200 con el mensaje de conexión.',
@@ -72,8 +105,176 @@ const sanidad = folder(
     ]
 );
 
+// ------------------------------------------------------------------ auth --
+const auth = folder(
+    '00 · Auth, login y permisos',
+    'Corré esta carpeta PRIMERO: es la que entrega el token que usan todas las demás.\n\n' +
+    'Usuarios del seed:\n' +
+    '  - cgimenez  / Distribuidora2026!  -> rol admin\n' +
+    '  - vendedor1 / operador123         -> rol operador\n\n' +
+    'Se prueban los 401 (sin token, token inválido, credenciales malas) y' +
+    ' los 403 (token válido pero rol insuficiente), que son la distinción' +
+    ' central del material de JWT.',
+    [
+        // ---------------------------------------------------------- login --
+        R('Login admin → guarda {{token}}', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'POST /api/auth/login → 200 con el JWT. Ruta PÚBLICA: no pide token, es el que lo entrega.',
+            body: { username: 'cgimenez', password: 'Distribuidora2026!' },
+            tests: [
+                status(200),
+                'pm.test("Devuelve un JWT con puntos", function () { pm.expect(pm.response.json().token).to.be.a("string").that.include("."); });',
+                'pm.test("El rol es admin", function () { pm.expect(pm.response.json().usuario.rol).to.eql("admin"); });',
+                'pm.test("No devuelve el hash de la contraseña", function () { pm.expect(pm.response.json().usuario).to.not.have.property("password"); });'
+            ],
+            save: ['pm.collectionVariables.set("token", pm.response.json().token);']
+        }),
+        R('Login operador → guarda {{token_operador}}', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'Sirve para probar el 403: este token es VÁLIDO pero su rol no alcanza en las rutas admin.',
+            body: { username: 'vendedor1', password: 'operador123' },
+            tests: [
+                status(200),
+                'pm.test("El rol es operador", function () { pm.expect(pm.response.json().usuario.rol).to.eql("operador"); });',
+                'pm.test("Devuelve el id del usuario", function () { pm.expect(pm.response.json().usuario.id_usuario).to.be.a("number"); });'
+            ],
+            save: [
+                'pm.collectionVariables.set("token_operador", pm.response.json().token);',
+                'pm.collectionVariables.set("id_usuario_operador", pm.response.json().usuario.id_usuario);'
+            ]
+        }),
+
+        // ------------------------------------------- credenciales inválidas --
+        R('Login con usuario inexistente → 401', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'Guarda el mensaje para compararlo con el del caso siguiente: tiene que ser IDÉNTICO, así no se puede averiguar qué usuarios existen.',
+            body: { username: 'usuario-que-no-existe-999', password: 'cualquiera1' },
+            tests: [status(401), errorIs('Credenciales inválidas.')],
+            save: ['pm.collectionVariables.set("error_credenciales", pm.response.json().error);']
+        }),
+        R('Login con contraseña mala → 401 (mismo mensaje)', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'Respuesta y tiempo de respuesta indistinguibles del caso anterior: anti-enumeración de cuentas.',
+            body: { username: 'cgimenez', password: 'contrasena-mala1' },
+            tests: [
+                status(401),
+                'pm.test("Mismo mensaje que con usuario inexistente", function () { pm.expect(pm.response.json().error).to.eql(pm.collectionVariables.get("error_credenciales")); });'
+            ]
+        }),
+        R('Login sin password → 400 (capa de validación)', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'La validación corta ANTES de llegar a bcrypt: 400 con detalles campo por campo.',
+            body: { username: 'cgimenez' },
+            tests: [status(400), conDetalles()]
+        }),
+
+        // ------------------------------------------------- 401 vs 403 --
+        R('Ruta privada SIN token → 401', 'GET', '{{baseUrl}}/api/clientes', {
+            desc: '401 = no hay token (o no es válido).',
+            sinToken: true,
+            tests: [status(401), errorIs('Falta el token de autenticación.')]
+        }),
+        R('Ruta privada con token BASURA → 401', 'GET', '{{baseUrl}}/api/clientes', {
+            desc: 'Firma incorrecta: el verify de JWT lo rechaza sin explicar el motivo.',
+            tokenInvalido: 'esto-no-es-un-jwt',
+            tests: [status(401), errorIs('Token inválido o expirado.')]
+        }),
+        R('Rol insuficiente en /api/informe → 403', 'GET', '{{baseUrl}}/api/informe', {
+            desc: '403 = el token es VÁLIDO pero el rol no alcanza. Se usa el token del operador.',
+            conToken: 'token_operador',
+            tests: [
+                status(403),
+                errorIs('No tenés permiso para realizar esta operación.')
+            ]
+        }),
+        R('Rol insuficiente en /api/usuarios → 403', 'GET', '{{baseUrl}}/api/usuarios', {
+            desc: 'La lista de cuentas (con emails y roles) es solo admin.',
+            conToken: 'token_operador',
+            tests: [status(403), errorIs('No tenés permiso para realizar esta operación.')]
+        }),
+        R('Escritura de catálogo SIN token → 401', 'POST', '{{baseUrl}}/api/localidades', {
+            desc: 'Los GET de territorio son públicos, pero crear una localidad es una escritura: pide token.',
+            body: { id_provincia: 1, nombre: 'Localidad Sin Token' },
+            sinToken: true,
+            tests: [status(401), errorIs('Falta el token de autenticación.')]
+        }),
+
+        // ------------------------------------------------- accesos válidos --
+        R('Admin ve /api/informe → 200', 'GET', '{{baseUrl}}/api/informe', {
+            desc: 'Mismo endpoint que devolvió 403 con el operador.',
+            tests: [status(200), esObjeto('Devuelve el informe de facturación')]
+        }),
+        R('Admin lista usuarios → 200 y sin hash', 'GET', '{{baseUrl}}/api/usuarios', {
+            desc: 'Ninguna respuesta incluye el campo password.',
+            tests: [
+                status(200),
+                esLista('Devuelve la lista de usuarios'),
+                'pm.test("Ningún usuario expone el hash", function () { pm.expect(pm.response.json().some(function (u) { return u.hasOwnProperty("password"); })).to.be.false; });',
+                'pm.test("Incluye al usuario operador", function () { pm.expect(pm.response.json().some(function (u) { return u.username === "vendedor1"; })).to.be.true; });'
+            ]
+        }),
+        R('Catálogo público sin token → 200', 'GET', '{{baseUrl}}/api/paises', {
+            desc: 'Los catálogos de solo lectura siguen siendo públicos.',
+            sinToken: true,
+            tests: [status(200), esLista('Devuelve la lista de países')]
+        }),
+
+        // --------------------------------------- escalada de privilegios --
+        R('PUT /api/usuarios/:id con "rol" en el body', 'PUT', '{{baseUrl}}/api/usuarios/{{id_usuario_operador}}', {
+            desc: 'Intento de escalada: se manda rol=admin en una edición normal. El esquema NO incluye rol, matchedData lo descarta.',
+            body: { username: 'vendedor1', password: 'operador123', rol: 'admin' },
+            tests: [status(200), mensajeEs('Usuario actualizado exitosamente')]
+        }),
+        R('…el rol sigue siendo operador', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_operador}}', {
+            desc: 'Prueba del punto anterior: el rol no cambió por el body. Solo el endpoint /rol puede cambiarlo.',
+            tests: [
+                status(200),
+                'pm.test("El rol NO se modificó", function () { pm.expect(pm.response.json().rol).to.eql("operador"); });'
+            ]
+        }),
+        R('PUT /api/usuarios/:id/rol con token de operador → 403', 'PUT', '{{baseUrl}}/api/usuarios/{{id_usuario_operador}}/rol', {
+            desc: 'El cambio de rol es solo admin, incluso usando el endpoint correcto.',
+            conToken: 'token_operador',
+            body: { rol: 'admin' },
+            tests: [status(403), errorIs('No tenés permiso para realizar esta operación.')]
+        }),
+        R('PUT /api/usuarios/:id/rol con rol fuera del catálogo → 400', 'PUT', '{{baseUrl}}/api/usuarios/{{id_usuario_operador}}/rol', {
+            desc: 'El ENUM de la BD y la validación de la API comparten el mismo catálogo de roles.',
+            body: { rol: 'superusuario' },
+            tests: [status(400), conDetalles()]
+        }),
+
+        // --------------------------------------- soft delete + login 403 --
+        // Bloque al final para no dejar al usuario desactivado si algo falla.
+        R('Desactivar el usuario operador (soft delete)', 'DELETE', '{{baseUrl}}/api/usuarios/{{id_usuario_operador}}', {
+            desc: 'Como en empleados, no se borra: se pone activo=false. El registro queda para el historial.',
+            tests: [status(200), mensajeEs('Usuario desactivado exitosamente (no se borra para conservar su historial)')]
+        }),
+        R('Login con cuenta desactivada → 403', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'La contraseña es CORRECTA pero la cuenta está desactivada. Se comprueba recién después de verificarla, así no revela nada a quien no la tiene.',
+            body: { username: 'vendedor1', password: 'operador123' },
+            tests: [
+                status(403),
+                'pm.test("Avisa que la cuenta está desactivada", function () { pm.expect(pm.response.json().error).to.include("desactivada"); });'
+            ]
+        }),
+        R('Listado: el desactivado ya no aparece', 'GET', '{{baseUrl}}/api/usuarios', {
+            desc: 'Por defecto solo se listan los activos (mismo criterio que empleados).',
+            tests: [
+                status(200),
+                'pm.test("No incluye al usuario desactivado", function () { pm.expect(pm.response.json().some(function (u) { return u.username === "vendedor1"; })).to.be.false; });'
+            ]
+        }),
+        R('Reactivar el usuario operador', 'PUT', '{{baseUrl}}/api/usuarios/{{id_usuario_operador}}/reactivar', {
+            desc: 'Se repone para dejar la base como estaba y poder re-correr la colección.',
+            tests: [status(200), mensajeEs('Usuario reactivado exitosamente')]
+        }),
+        R('Login tras reactivar → 200', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'Verifica que el soft delete/reactivación no rompió las credenciales.',
+            body: { username: 'vendedor1', password: 'operador123' },
+            tests: [status(200), 'pm.test("Vuelve a autenticar", function () { pm.expect(pm.response.json().token).to.be.a("string").that.include("."); });'],
+            save: ['pm.collectionVariables.set("token_operador", pm.response.json().token);']
+        })
+    ]
+);
+
 const territorio = folder(
-    '01 · Territorio (países, provincias, localidades)',
+    '02 · Territorio (países, provincias, localidades)',
     'Sin parámetros obligatorios de otras entidades. Creá la localidad, probá el duplicado y el borrado.',
     [
         R('GET /api/paises', 'GET', '{{baseUrl}}/api/paises', {
@@ -141,7 +342,7 @@ const territorio = folder(
 );
 
 const proveedores = folder(
-    '02 · Proveedores',
+    '03 · Proveedores',
     'CRUD completo + estadísticas. Al final solo se borra el proveedor creado por la colección.',
     [
         R('GET /api/proveedores', 'GET', '{{baseUrl}}/api/proveedores', { tests: [status(200), esLista()] }),
@@ -224,7 +425,7 @@ const proveedores = folder(
 );
 
 const productos = folder(
-    '03 · Productos',
+    '04 · Productos',
     'Los filtros combinados se aplican con AND. El precio y el stock los valida express-validator.',
     [
         R('GET /api/productos', 'GET', '{{baseUrl}}/api/productos', { tests: [status(200), esLista()] }),
@@ -294,7 +495,7 @@ const productos = folder(
 );
 
 const clientes = folder(
-    '04 · Clientes',
+    '05 · Clientes',
     'DNI es único: el caso de duplicado devuelve 409. El DELETE de un cliente con pedidos, 409.',
     [
         R('GET /api/clientes', 'GET', '{{baseUrl}}/api/clientes', { tests: [status(200), esLista()] }),
@@ -388,7 +589,7 @@ const clientes = folder(
 );
 
 const empleados = folder(
-    '05 · Empleados (soft delete)',
+    '06 · Empleados (soft delete)',
     'El DELETE no borra: pone activo=false. Por eso el GET posterior devuelve 404 y PUT /:id/reactivar lo devuelve a 200.',
     [
         R('GET /api/empleados', 'GET', '{{baseUrl}}/api/empleados', {
@@ -480,7 +681,7 @@ const empleados = folder(
 );
 
 const companias = folder(
-    '06 · Compañías de envío + cobertura por localidad',
+    '07 · Compañías de envío + cobertura por localidad',
     'Además del CRUD, tiene las rutas anidadas de cobertura: GET/POST/DELETE .../:id/localidades.',
     [
         R('GET /api/companias', 'GET', '{{baseUrl}}/api/companias', {
@@ -570,7 +771,7 @@ const companias = folder(
 );
 
 const pedidos = folder(
-    '07 · Pedidos',
+    '08 · Pedidos',
     'El total lo recalcula el servidor: aunque mandes total, se guarda 0 hasta que agregues detalles. ' +
     'Si no mandás dirección de envío, se congela la del cliente (patrón instantánea).',
     [
@@ -690,7 +891,7 @@ const pedidos = folder(
 );
 
 const detalles = folder(
-    '08 · Detalles de pedido (clave compuesta)',
+    '09 · Detalles de pedido (clave compuesta)',
     'Un detalle se identifica por la pareja (id_pedido, id_producto): /api/detalles/1/3. ' +
     'Ni el precio_unitario de venta ni el subtotal se mandan en el POST: los calcula el servidor y ' +
     'al mismo tiempo recalcula el total del pedido. Esta carpeta crea su propio producto y pedido y los borra al final.',
@@ -827,7 +1028,7 @@ const detalles = folder(
 );
 
 const informes = folder(
-    '09 · Informes',
+    '10 · Informes',
     'Endpoints de solo lectura con SQL crudo ($queryRaw). No reciben parámetros.',
     [
         R('GET /api/informe – informe general', 'GET', '{{baseUrl}}/api/informe', {
@@ -866,15 +1067,29 @@ const collection = {
             '- **Reglas de negocio**: el total del pedido lo recalcula el servidor, el subtotal = cantidad × precio, ' +
             'el soft delete de empleados con su reactivación, la instantánea de dirección al crear un pedido y ' +
             'la clave compuesta (id_pedido, id_producto) de los detalles.\n\n' +
+            '### Autenticación (TP5)\n' +
+            '- La carpeta **00 · Auth, login y permisos** hace el login y guarda el `token`; las demás carpetas ' +
+            'lo mandan solas en `Authorization: Bearer {{token}}`. **Correlas en orden.**\n' +
+            '- Rutas **públicas** (sin token): `GET /api/ping`, `POST /api/auth/login` y los catálogos de ' +
+            'lectura (países, provincias, localidades y productos). El generador decide el header con ' +
+            '`esPublica()` en `scripts/generar_coleccion_postman.mjs`.\n' +
+            '- Se prueban los **401** (sin token, token inválido, credenciales malas) y los **403** ' +
+            '(token válido pero rol insuficiente), más el intento de escalada de privilegios enviando `rol` ' +
+            'en un PUT común.\n\n' +
             '### Ojo\n' +
             '- Correrla **en orden**: casi todos los DELETE borran registros creados por la colección; los 409 apuntan a datos del seed.\n' +
             '- Se puede re-correr sin problemas (cada pasada crea y borra sus propios datos), salvo que cambies a mano datos del seed, por ejemplo la dirección del cliente 1.\n' +
-            '- La API **no tiene autenticación**: no hace falta ningún header de Authorization.',
+            '- Usuarios del seed: `cgimenez` / `Distribuidora2026!` (admin) y `vendedor1` / `operador123` (operador).',
         schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json'
     },
-    item: [sanidad, territorio, proveedores, productos, clientes, empleados, companias, pedidos, detalles, informes],
+    item: [auth, sanidad, territorio, proveedores, productos, clientes, empleados, companias, pedidos, detalles, informes],
     variable: [
         { key: 'baseUrl', value: 'http://localhost:3000' },
+        // [TP5 SEGURIDAD] Los llena el login de la carpeta 01. Las carpetas
+        // siguientes las usan en el header Authorization: Bearer {{token}}.
+        { key: 'token', value: '' },
+        { key: 'token_operador', value: '' },
+        { key: 'id_usuario_operador', value: '2' },
         { key: 'id_localidad_nueva', value: '999999' },
         { key: 'id_proveedor_nuevo', value: '999999' },
         { key: 'id_producto_nuevo', value: '999999' },
@@ -887,7 +1102,18 @@ const collection = {
     ]
 };
 
+// Renumeramos según el orden FINAL de carpetas: así el 001 es el primer
+// request que se ejecuta, no el primero que se escribió en el archivo.
+// (La carpeta de auth se define después de la de sanidad en el código, pero
+// se ejecuta antes, y la numeración tendría que reflejar eso.)
+let indice = 0;
+for (const carpeta of collection.item) {
+    for (const item of carpeta.item) {
+        item.name = `${String(++indice).padStart(3, '0')} · ${item.name.replace(/^\d{3} · /, '')}`;
+    }
+}
+
 writeFileSync(OUT, JSON.stringify(collection, null, 2), 'utf8');
 
 const reqs = collection.item.reduce((acc, f) => acc + f.item.length, 0);
-console.log(`Colección escrita: ${collection.item.length} carpetas, ${reqs} requests, ${n} casos numerados.`);
+console.log(`Colección escrita: ${collection.item.length} carpetas, ${reqs} requests, ${indice} casos numerados.`);

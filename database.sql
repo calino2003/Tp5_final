@@ -202,13 +202,23 @@ CREATE TABLE `bonificaciones` (
         FOREIGN KEY (`id_empleado`) REFERENCES `empleados` (`id_empleado`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- [TP5 SEGURIDAD] Usuarios para login + roles (RBAC).
+-- `password` guarda el hash BCRYPT, nunca la contraseña en texto plano.
+-- `rol` es un ENUM cerrado: un valor fuera del catálogo lo rechaza la BD.
+-- Relación 1:1 con empleados (FK con UNIQUE): un empleado tiene a lo sumo
+-- una cuenta, así quien opera queda vinculado a un empleado real.
+-- `activo` es soft delete (igual que `empleados`) y created/updated_at son
+-- el mismo criterio de auditoría que el resto de las tablas del TP5.
 CREATE TABLE `usuario` (
     `id_usuario`  INT(11)      NOT NULL AUTO_INCREMENT,
     `id_empleado` INT          DEFAULT NULL,
     `username`    VARCHAR(50)  NOT NULL,
     `password`    VARCHAR(255) NOT NULL,
     `email`       VARCHAR(100) DEFAULT NULL,
-    `rol`         VARCHAR(30)  NOT NULL DEFAULT 'operador',
+    `rol`         ENUM('admin','operador','lectura') NOT NULL DEFAULT 'operador',
+    `activo`      TINYINT(1)   NOT NULL DEFAULT 1,
+    `created_at`  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    `updated_at`  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (`id_usuario`),
     UNIQUE KEY `usuario_username_key` (`username`),
     UNIQUE KEY `uq_usuario_empleado` (`id_empleado`),
@@ -382,8 +392,15 @@ INSERT INTO `bonificaciones` (`id_empleado`, `tipo`, `fecha`, `monto`, `moneda`,
 (1, 'antiguedad', '2026-03-01', 50000.00, 'ARS', 'Plus por 6 años de antigüedad'),
 (2, 'cumpleanos', '2026-11-20', 25000.00, 'ARS', 'Bonificación por cumpleaños');
 
+-- [TP5 SEGURIDAD] Usuarios de ejemplo.
+-- El `password` es un hash BCRYPT (coste 10), no la contraseña en texto plano.
+-- Contraseñas de este seed (SOLO para desarrollo, nunca usar en producción):
+--   cgimenez  / Distribuidora2026!   -> rol admin
+--   vendedor1 / operador123          -> rol operador (sirve para probar el 403)
+-- Para regenerar los hashes: node scripts/generar_hash_seed.mjs "contraseña"
 INSERT INTO `usuario` (`id_empleado`, `username`, `password`, `email`, `rol`) VALUES
-(1, 'cgimenez', '$2b$10$hashDeEjemploSoloEstructura', 'carlos.gimenez@distribuidora.com', 'admin');
+(1, 'cgimenez',  '$2b$10$nvortyMIieBJo3.hcIB0gO9c3JN5MgwetxSX1nOyE6v.V2vAa88Km', 'carlos.gimenez@distribuidora.com', 'admin'),
+(NULL, 'vendedor1', '$2b$10$VVXdvdzgixg/k2t8a29A/u0nyzkR06XtLIngSdLUiFmCYU5HnP9.G', 'vendedor1@distribuidora.com', 'operador');
 
 INSERT INTO `proveedores` (`razon_social`, `cuit`, `telefono`, `email`, `id_localidad`) VALUES
 ('Mayorista Bariloche SRL',    '30-87654321-0', '2944-654321', 'contacto@mayoristabrc.com',  1),

@@ -1,16 +1,919 @@
 {
   "info": {
     "name": "TP5 Distribuidora IPAP – Casos de prueba (todos los endpoints)",
-    "description": "Cobertura de los **64 endpoints** de la API (Express 5 + Prisma/MySQL), ordenada para poder correrla de arriba hacia abajo con **Run collection**.\n\n### Cómo usarla\n1. Importar `database.sql` en MySQL para recrear la base con el seed.\n2. `npm install` · `npx prisma generate` · `npm run dev` (servidor en `http://localhost:3000`).\n3. Postman → Import → `coleccion_postman.json`.\n4. Verificá la variable `baseUrl` (Settings → Variables) y tocá **Run**.\n\n### Qué se prueba\n- **Todos los métodos**: GET, POST, PUT, PATCH y DELETE en los 9 recursos + ping e informes.\n- **Casos felices** (200/201) y **casos de error**: 400 de validación (`error` + `detalles[]`), 404 de registro inexistente o ID inválido, 409 por duplicado o por FK en RESTRICT, 404 de ruta y 400 de JSON malformado.\n- **Reglas de negocio**: el total del pedido lo recalcula el servidor, el subtotal = cantidad × precio, el soft delete de empleados con su reactivación, la instantánea de dirección al crear un pedido y la clave compuesta (id_pedido, id_producto) de los detalles.\n\n### Ojo\n- Correrla **en orden**: casi todos los DELETE borran registros creados por la colección; los 409 apuntan a datos del seed.\n- Se puede re-correr sin problemas (cada pasada crea y borra sus propios datos), salvo que cambies a mano datos del seed, por ejemplo la dirección del cliente 1.\n- La API **no tiene autenticación**: no hace falta ningún header de Authorization.",
+    "description": "Cobertura de los **64 endpoints** de la API (Express 5 + Prisma/MySQL), ordenada para poder correrla de arriba hacia abajo con **Run collection**.\n\n### Cómo usarla\n1. Importar `database.sql` en MySQL para recrear la base con el seed.\n2. `npm install` · `npx prisma generate` · `npm run dev` (servidor en `http://localhost:3000`).\n3. Postman → Import → `coleccion_postman.json`.\n4. Verificá la variable `baseUrl` (Settings → Variables) y tocá **Run**.\n\n### Qué se prueba\n- **Todos los métodos**: GET, POST, PUT, PATCH y DELETE en los 9 recursos + ping e informes.\n- **Casos felices** (200/201) y **casos de error**: 400 de validación (`error` + `detalles[]`), 404 de registro inexistente o ID inválido, 409 por duplicado o por FK en RESTRICT, 404 de ruta y 400 de JSON malformado.\n- **Reglas de negocio**: el total del pedido lo recalcula el servidor, el subtotal = cantidad × precio, el soft delete de empleados con su reactivación, la instantánea de dirección al crear un pedido y la clave compuesta (id_pedido, id_producto) de los detalles.\n\n### Autenticación (TP5)\n- La carpeta **00 · Auth, login y permisos** hace el login y guarda el `token`; las demás carpetas lo mandan solas en `Authorization: Bearer {{token}}`. **Correlas en orden.**\n- Rutas **públicas** (sin token): `GET /api/ping`, `POST /api/auth/login` y los catálogos de lectura (países, provincias, localidades y productos). El generador decide el header con `esPublica()` en `scripts/generar_coleccion_postman.mjs`.\n- Se prueban los **401** (sin token, token inválido, credenciales malas) y los **403** (token válido pero rol insuficiente), más el intento de escalada de privilegios enviando `rol` en un PUT común.\n\n### Ojo\n- Correrla **en orden**: casi todos los DELETE borran registros creados por la colección; los 409 apuntan a datos del seed.\n- Se puede re-correr sin problemas (cada pasada crea y borra sus propios datos), salvo que cambies a mano datos del seed, por ejemplo la dirección del cliente 1.\n- Usuarios del seed: `cgimenez` / `Distribuidora2026!` (admin) y `vendedor1` / `operador123` (operador).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "00 · Sanidad",
-      "description": "Corré esta carpeta primero. Si el ping falla, el servidor o la base no están levantados.",
+      "name": "00 · Auth, login y permisos",
+      "description": "Corré esta carpeta PRIMERO: es la que entrega el token que usan todas las demás.\n\nUsuarios del seed:\n  - cgimenez  / Distribuidora2026!  -> rol admin\n  - vendedor1 / operador123         -> rol operador\n\nSe prueban los 401 (sin token, token inválido, credenciales malas) y los 403 (token válido pero rol insuficiente), que son la distinción central del material de JWT.",
       "item": [
         {
-          "name": "001 · Ping – conexión a MySQL",
+          "name": "001 · Login admin → guarda {{token}}",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "POST /api/auth/login → 200 con el JWT. Ruta PÚBLICA: no pide token, es el que lo entrega.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"cgimenez\",\n  \"password\": \"Distribuidora2026!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve un JWT con puntos\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\").that.include(\".\"); });",
+                  "pm.test(\"El rol es admin\", function () { pm.expect(pm.response.json().usuario.rol).to.eql(\"admin\"); });",
+                  "pm.test(\"No devuelve el hash de la contraseña\", function () { pm.expect(pm.response.json().usuario).to.not.have.property(\"password\"); });",
+                  "pm.collectionVariables.set(\"token\", pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "002 · Login operador → guarda {{token_operador}}",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Sirve para probar el 403: este token es VÁLIDO pero su rol no alcanza en las rutas admin.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"vendedor1\",\n  \"password\": \"operador123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"El rol es operador\", function () { pm.expect(pm.response.json().usuario.rol).to.eql(\"operador\"); });",
+                  "pm.test(\"Devuelve el id del usuario\", function () { pm.expect(pm.response.json().usuario.id_usuario).to.be.a(\"number\"); });",
+                  "pm.collectionVariables.set(\"token_operador\", pm.response.json().token);",
+                  "pm.collectionVariables.set(\"id_usuario_operador\", pm.response.json().usuario.id_usuario);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "003 · Login con usuario inexistente → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Guarda el mensaje para compararlo con el del caso siguiente: tiene que ser IDÉNTICO, así no se puede averiguar qué usuarios existen.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"usuario-que-no-existe-999\",\n  \"password\": \"cualquiera1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", function () { pm.response.toHaveStatus(401); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Credenciales inválidas.\"); });",
+                  "pm.collectionVariables.set(\"error_credenciales\", pm.response.json().error);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "004 · Login con contraseña mala → 401 (mismo mensaje)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Respuesta y tiempo de respuesta indistinguibles del caso anterior: anti-enumeración de cuentas.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"cgimenez\",\n  \"password\": \"contrasena-mala1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", function () { pm.response.toHaveStatus(401); });",
+                  "pm.test(\"Mismo mensaje que con usuario inexistente\", function () { pm.expect(pm.response.json().error).to.eql(pm.collectionVariables.get(\"error_credenciales\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "005 · Login sin password → 400 (capa de validación)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "La validación corta ANTES de llegar a bcrypt: 400 con detalles campo por campo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"cgimenez\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Detalla los campos inválidos\", function () { pm.expect(pm.response.json().detalles).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "006 · Ruta privada SIN token → 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clientes"
+              ]
+            },
+            "description": "401 = no hay token (o no es válido)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", function () { pm.response.toHaveStatus(401); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Falta el token de autenticación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "007 · Ruta privada con token BASURA → 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer esto-no-es-un-jwt"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/clientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clientes"
+              ]
+            },
+            "description": "Firma incorrecta: el verify de JWT lo rechaza sin explicar el motivo."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", function () { pm.response.toHaveStatus(401); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Token inválido o expirado.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "008 · Rol insuficiente en /api/informe → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_operador}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/informe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "informe"
+              ]
+            },
+            "description": "403 = el token es VÁLIDO pero el rol no alcanza. Se usa el token del operador."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", function () { pm.response.toHaveStatus(403); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"No tenés permiso para realizar esta operación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "009 · Rol insuficiente en /api/usuarios → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_operador}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "La lista de cuentas (con emails y roles) es solo admin."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", function () { pm.response.toHaveStatus(403); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"No tenés permiso para realizar esta operación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "010 · Escritura de catálogo SIN token → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/localidades",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "localidades"
+              ]
+            },
+            "description": "Los GET de territorio son públicos, pero crear una localidad es una escritura: pide token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_provincia\": 1,\n  \"nombre\": \"Localidad Sin Token\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", function () { pm.response.toHaveStatus(401); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Falta el token de autenticación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "011 · Admin ve /api/informe → 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/informe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "informe"
+              ]
+            },
+            "description": "Mismo endpoint que devolvió 403 con el operador."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el informe de facturación\", function () { pm.expect(pm.response.json()).to.be.an(\"object\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "012 · Admin lista usuarios → 200 y sin hash",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "Ninguna respuesta incluye el campo password."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve la lista de usuarios\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });",
+                  "pm.test(\"Ningún usuario expone el hash\", function () { pm.expect(pm.response.json().some(function (u) { return u.hasOwnProperty(\"password\"); })).to.be.false; });",
+                  "pm.test(\"Incluye al usuario operador\", function () { pm.expect(pm.response.json().some(function (u) { return u.username === \"vendedor1\"; })).to.be.true; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "013 · Catálogo público sin token → 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/paises",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "paises"
+              ]
+            },
+            "description": "Los catálogos de solo lectura siguen siendo públicos."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve la lista de países\", function () { pm.expect(pm.response.json()).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "014 · PUT /api/usuarios/:id con \"rol\" en el body",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_operador}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_operador}}"
+              ]
+            },
+            "description": "Intento de escalada: se manda rol=admin en una edición normal. El esquema NO incluye rol, matchedData lo descarta.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"vendedor1\",\n  \"password\": \"operador123\",\n  \"rol\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario actualizado exitosamente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "015 · …el rol sigue siendo operador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_operador}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_operador}}"
+              ]
+            },
+            "description": "Prueba del punto anterior: el rol no cambió por el body. Solo el endpoint /rol puede cambiarlo."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"El rol NO se modificó\", function () { pm.expect(pm.response.json().rol).to.eql(\"operador\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "016 · PUT /api/usuarios/:id/rol con token de operador → 403",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_operador}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_operador}}/rol",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_operador}}",
+                "rol"
+              ]
+            },
+            "description": "El cambio de rol es solo admin, incluso usando el endpoint correcto.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rol\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", function () { pm.response.toHaveStatus(403); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"No tenés permiso para realizar esta operación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "017 · PUT /api/usuarios/:id/rol con rol fuera del catálogo → 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_operador}}/rol",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_operador}}",
+                "rol"
+              ]
+            },
+            "description": "El ENUM de la BD y la validación de la API comparten el mismo catálogo de roles.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rol\": \"superusuario\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Detalla los campos inválidos\", function () { pm.expect(pm.response.json().detalles).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "018 · Desactivar el usuario operador (soft delete)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_operador}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_operador}}"
+              ]
+            },
+            "description": "Como en empleados, no se borra: se pone activo=false. El registro queda para el historial."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario desactivado exitosamente (no se borra para conservar su historial)\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "019 · Login con cuenta desactivada → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "La contraseña es CORRECTA pero la cuenta está desactivada. Se comprueba recién después de verificarla, así no revela nada a quien no la tiene.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"vendedor1\",\n  \"password\": \"operador123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", function () { pm.response.toHaveStatus(403); });",
+                  "pm.test(\"Avisa que la cuenta está desactivada\", function () { pm.expect(pm.response.json().error).to.include(\"desactivada\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "020 · Listado: el desactivado ya no aparece",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "Por defecto solo se listan los activos (mismo criterio que empleados)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"No incluye al usuario desactivado\", function () { pm.expect(pm.response.json().some(function (u) { return u.username === \"vendedor1\"; })).to.be.false; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "021 · Reactivar el usuario operador",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_operador}}/reactivar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_operador}}",
+                "reactivar"
+              ]
+            },
+            "description": "Se repone para dejar la base como estaba y poder re-correr la colección."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario reactivado exitosamente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "022 · Login tras reactivar → 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Verifica que el soft delete/reactivación no rompió las credenciales.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"vendedor1\",\n  \"password\": \"operador123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Vuelve a autenticar\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\").that.include(\".\"); });",
+                  "pm.collectionVariables.set(\"token_operador\", pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Sanidad",
+      "description": "Corré esta carpeta después del login. Si el ping falla, el servidor o la base no están levantados.",
+      "item": [
+        {
+          "name": "023 · Ping – conexión a MySQL",
           "request": {
             "method": "GET",
             "header": [],
@@ -40,7 +943,7 @@
           ]
         },
         {
-          "name": "002 · Ruta inexistente → 404 en JSON",
+          "name": "024 · Ruta inexistente → 404 en JSON",
           "request": {
             "method": "GET",
             "header": [],
@@ -70,13 +973,17 @@
           ]
         },
         {
-          "name": "003 · Cuerpo con JSON malformado → 400",
+          "name": "025 · Cuerpo con JSON malformado → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -116,11 +1023,11 @@
       ]
     },
     {
-      "name": "01 · Territorio (países, provincias, localidades)",
+      "name": "02 · Territorio (países, provincias, localidades)",
       "description": "Sin parámetros obligatorios de otras entidades. Creá la localidad, probá el duplicado y el borrado.",
       "item": [
         {
-          "name": "004 · GET /api/paises",
+          "name": "026 · GET /api/paises",
           "request": {
             "method": "GET",
             "header": [],
@@ -150,7 +1057,7 @@
           ]
         },
         {
-          "name": "005 · GET /api/provincias – filtro por país",
+          "name": "027 · GET /api/provincias – filtro por país",
           "request": {
             "method": "GET",
             "header": [],
@@ -186,7 +1093,7 @@
           ]
         },
         {
-          "name": "006 · GET /api/provincias – filtro por nombre",
+          "name": "028 · GET /api/provincias – filtro por nombre",
           "request": {
             "method": "GET",
             "header": [],
@@ -222,7 +1129,7 @@
           ]
         },
         {
-          "name": "007 · GET /api/provincias – filtro inválido → 400",
+          "name": "029 · GET /api/provincias – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [],
@@ -258,7 +1165,7 @@
           ]
         },
         {
-          "name": "008 · GET /api/localidades – filtros",
+          "name": "030 · GET /api/localidades – filtros",
           "request": {
             "method": "GET",
             "header": [],
@@ -298,7 +1205,7 @@
           ]
         },
         {
-          "name": "009 · GET /api/localidades/:id",
+          "name": "031 · GET /api/localidades/:id",
           "request": {
             "method": "GET",
             "header": [],
@@ -329,7 +1236,7 @@
           ]
         },
         {
-          "name": "010 · GET /api/localidades/:id inexistente → 404",
+          "name": "032 · GET /api/localidades/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [],
@@ -359,7 +1266,7 @@
           ]
         },
         {
-          "name": "011 · GET /api/localidades/:id inválido → 400",
+          "name": "033 · GET /api/localidades/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [],
@@ -390,13 +1297,17 @@
           ]
         },
         {
-          "name": "012 · POST /api/localidades – crear OK",
+          "name": "034 · POST /api/localidades – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -435,13 +1346,17 @@
           ]
         },
         {
-          "name": "013 · POST /api/localidades – duplicada → 409",
+          "name": "035 · POST /api/localidades – duplicada → 409",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -479,13 +1394,17 @@
           ]
         },
         {
-          "name": "014 · POST /api/localidades – sin id_provincia → 400",
+          "name": "036 · POST /api/localidades – sin id_provincia → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -522,13 +1441,17 @@
           ]
         },
         {
-          "name": "015 · POST /api/localidades – provincia inexistente → 400",
+          "name": "037 · POST /api/localidades – provincia inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -566,10 +1489,15 @@
           ]
         },
         {
-          "name": "016 · DELETE /api/localidades/:id – recién creada",
+          "name": "038 · DELETE /api/localidades/:id – recién creada",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/localidades/{{id_localidad_nueva}}",
               "host": [
@@ -596,10 +1524,15 @@
           ]
         },
         {
-          "name": "017 · DELETE /api/localidades/1 → 409",
+          "name": "039 · DELETE /api/localidades/1 → 409",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/localidades/1",
               "host": [
@@ -627,10 +1560,15 @@
           ]
         },
         {
-          "name": "018 · DELETE /api/localidades/999999 → 404",
+          "name": "040 · DELETE /api/localidades/999999 → 404",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/localidades/999999",
               "host": [
@@ -659,14 +1597,19 @@
       ]
     },
     {
-      "name": "02 · Proveedores",
+      "name": "03 · Proveedores",
       "description": "CRUD completo + estadísticas. Al final solo se borra el proveedor creado por la colección.",
       "item": [
         {
-          "name": "019 · GET /api/proveedores",
+          "name": "041 · GET /api/proveedores",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores",
               "host": [
@@ -692,10 +1635,15 @@
           ]
         },
         {
-          "name": "020 · GET /api/proveedores – filtros",
+          "name": "042 · GET /api/proveedores – filtros",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores?razon_social=Mayorista&id_localidad=1",
               "host": [
@@ -732,10 +1680,15 @@
           ]
         },
         {
-          "name": "021 · GET /api/proveedores – filtro inválido → 400",
+          "name": "043 · GET /api/proveedores – filtro inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores?id_localidad=abc",
               "host": [
@@ -767,10 +1720,15 @@
           ]
         },
         {
-          "name": "022 · GET /api/proveedores/estadisticas",
+          "name": "044 · GET /api/proveedores/estadisticas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/estadisticas",
               "host": [
@@ -798,10 +1756,15 @@
           ]
         },
         {
-          "name": "023 · GET /api/proveedores/:id",
+          "name": "045 · GET /api/proveedores/:id",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/1",
               "host": [
@@ -828,10 +1791,15 @@
           ]
         },
         {
-          "name": "024 · GET /api/proveedores/:id inexistente → 404",
+          "name": "046 · GET /api/proveedores/:id inexistente → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/999999",
               "host": [
@@ -858,10 +1826,15 @@
           ]
         },
         {
-          "name": "025 · GET /api/proveedores/:id inválido → 400",
+          "name": "047 · GET /api/proveedores/:id inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/abc",
               "host": [
@@ -888,13 +1861,17 @@
           ]
         },
         {
-          "name": "026 · POST /api/proveedores – crear OK",
+          "name": "048 · POST /api/proveedores – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -932,13 +1909,17 @@
           ]
         },
         {
-          "name": "027 · POST /api/proveedores – CUIT duplicado → 409",
+          "name": "049 · POST /api/proveedores – CUIT duplicado → 409",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -975,13 +1956,17 @@
           ]
         },
         {
-          "name": "028 · POST /api/proveedores – razón social muy corta → 400",
+          "name": "050 · POST /api/proveedores – razón social muy corta → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1018,13 +2003,17 @@
           ]
         },
         {
-          "name": "029 · POST /api/proveedores – email inválido → 400",
+          "name": "051 · POST /api/proveedores – email inválido → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1061,13 +2050,17 @@
           ]
         },
         {
-          "name": "030 · POST /api/proveedores – localidad inexistente → 400",
+          "name": "052 · POST /api/proveedores – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1105,13 +2098,17 @@
           ]
         },
         {
-          "name": "031 · PUT /api/proveedores/:id – reemplazo completo",
+          "name": "053 · PUT /api/proveedores/:id – reemplazo completo",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1149,13 +2146,17 @@
           ]
         },
         {
-          "name": "032 · PATCH /api/proveedores/:id – parcial",
+          "name": "054 · PATCH /api/proveedores/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1193,13 +2194,17 @@
           ]
         },
         {
-          "name": "033 · PATCH /api/proveedores/:id – sin campos válidos → 400",
+          "name": "055 · PATCH /api/proveedores/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1238,10 +2243,15 @@
           ]
         },
         {
-          "name": "034 · DELETE /api/proveedores/:id – recién creado",
+          "name": "056 · DELETE /api/proveedores/:id – recién creado",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/{{id_proveedor_nuevo}}",
               "host": [
@@ -1268,10 +2278,15 @@
           ]
         },
         {
-          "name": "035 · DELETE /api/proveedores/1 → 409",
+          "name": "057 · DELETE /api/proveedores/1 → 409",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/1",
               "host": [
@@ -1299,10 +2314,15 @@
           ]
         },
         {
-          "name": "036 · DELETE /api/proveedores/999999 → 404",
+          "name": "058 · DELETE /api/proveedores/999999 → 404",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/proveedores/999999",
               "host": [
@@ -1331,14 +2351,19 @@
       ]
     },
     {
-      "name": "03 · Productos",
+      "name": "04 · Productos",
       "description": "Los filtros combinados se aplican con AND. El precio y el stock los valida express-validator.",
       "item": [
         {
-          "name": "037 · GET /api/productos",
+          "name": "059 · GET /api/productos",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos",
               "host": [
@@ -1364,10 +2389,15 @@
           ]
         },
         {
-          "name": "038 · GET /api/productos – filtros combinados",
+          "name": "060 · GET /api/productos – filtros combinados",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos?nombre=coca&proveedor=2&stock_min=10&precio_min=1000",
               "host": [
@@ -1412,10 +2442,15 @@
           ]
         },
         {
-          "name": "039 · GET /api/productos – filtro inválido → 400",
+          "name": "061 · GET /api/productos – filtro inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos?stock_min=abc",
               "host": [
@@ -1447,10 +2482,15 @@
           ]
         },
         {
-          "name": "040 · GET /api/productos/estadisticas",
+          "name": "062 · GET /api/productos/estadisticas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos/estadisticas",
               "host": [
@@ -1478,7 +2518,7 @@
           ]
         },
         {
-          "name": "041 · GET /api/productos/:id",
+          "name": "063 · GET /api/productos/:id",
           "request": {
             "method": "GET",
             "header": [],
@@ -1509,7 +2549,7 @@
           ]
         },
         {
-          "name": "042 · GET /api/productos/:id inexistente → 404",
+          "name": "064 · GET /api/productos/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [],
@@ -1539,7 +2579,7 @@
           ]
         },
         {
-          "name": "043 · GET /api/productos/:id inválido → 400",
+          "name": "065 · GET /api/productos/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [],
@@ -1569,13 +2609,17 @@
           ]
         },
         {
-          "name": "044 · POST /api/productos – crear OK",
+          "name": "066 · POST /api/productos – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1613,13 +2657,17 @@
           ]
         },
         {
-          "name": "045 · POST /api/productos – sin precio_unitario → 400",
+          "name": "067 · POST /api/productos – sin precio_unitario → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1656,13 +2704,17 @@
           ]
         },
         {
-          "name": "046 · POST /api/productos – precio negativo → 400",
+          "name": "068 · POST /api/productos – precio negativo → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1699,13 +2751,17 @@
           ]
         },
         {
-          "name": "047 · POST /api/productos – stock negativo → 400",
+          "name": "069 · POST /api/productos – stock negativo → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1742,13 +2798,17 @@
           ]
         },
         {
-          "name": "048 · POST /api/productos – proveedor inexistente → 400",
+          "name": "070 · POST /api/productos – proveedor inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1786,13 +2846,17 @@
           ]
         },
         {
-          "name": "049 · PUT /api/productos/:id – reemplazo",
+          "name": "071 · PUT /api/productos/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1830,13 +2894,17 @@
           ]
         },
         {
-          "name": "050 · PATCH /api/productos/:id – parcial",
+          "name": "072 · PATCH /api/productos/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1874,13 +2942,17 @@
           ]
         },
         {
-          "name": "051 · PATCH /api/productos/:id – sin campos válidos → 400",
+          "name": "073 · PATCH /api/productos/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -1918,10 +2990,15 @@
           ]
         },
         {
-          "name": "052 · DELETE /api/productos/:id – recién creado",
+          "name": "074 · DELETE /api/productos/:id – recién creado",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos/{{id_producto_nuevo}}",
               "host": [
@@ -1948,10 +3025,15 @@
           ]
         },
         {
-          "name": "053 · DELETE /api/productos/1 → 409",
+          "name": "075 · DELETE /api/productos/1 → 409",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos/1",
               "host": [
@@ -1981,14 +3063,19 @@
       ]
     },
     {
-      "name": "04 · Clientes",
+      "name": "05 · Clientes",
       "description": "DNI es único: el caso de duplicado devuelve 409. El DELETE de un cliente con pedidos, 409.",
       "item": [
         {
-          "name": "054 · GET /api/clientes",
+          "name": "076 · GET /api/clientes",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes",
               "host": [
@@ -2014,10 +3101,15 @@
           ]
         },
         {
-          "name": "055 · GET /api/clientes – filtro por DNI exacto",
+          "name": "077 · GET /api/clientes – filtro por DNI exacto",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes?dni=30123456",
               "host": [
@@ -2049,10 +3141,15 @@
           ]
         },
         {
-          "name": "056 · GET /api/clientes – filtros combinados",
+          "name": "078 · GET /api/clientes – filtros combinados",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes?nombre=Juan&apellido=Del&id_localidad=1",
               "host": [
@@ -2093,10 +3190,15 @@
           ]
         },
         {
-          "name": "057 · GET /api/clientes – filtro inválido → 400",
+          "name": "079 · GET /api/clientes – filtro inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes?id_localidad=abc",
               "host": [
@@ -2128,10 +3230,15 @@
           ]
         },
         {
-          "name": "058 · GET /api/clientes/estadisticas",
+          "name": "080 · GET /api/clientes/estadisticas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes/estadisticas",
               "host": [
@@ -2159,10 +3266,15 @@
           ]
         },
         {
-          "name": "059 · GET /api/clientes/:id",
+          "name": "081 · GET /api/clientes/:id",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes/1",
               "host": [
@@ -2189,10 +3301,15 @@
           ]
         },
         {
-          "name": "060 · GET /api/clientes/:id inexistente → 404",
+          "name": "082 · GET /api/clientes/:id inexistente → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes/999999",
               "host": [
@@ -2219,10 +3336,15 @@
           ]
         },
         {
-          "name": "061 · GET /api/clientes/:id inválido → 400",
+          "name": "083 · GET /api/clientes/:id inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes/abc",
               "host": [
@@ -2249,13 +3371,17 @@
           ]
         },
         {
-          "name": "062 · POST /api/clientes – crear OK",
+          "name": "084 · POST /api/clientes – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2293,13 +3419,17 @@
           ]
         },
         {
-          "name": "063 · POST /api/clientes – DNI duplicado → 409",
+          "name": "085 · POST /api/clientes – DNI duplicado → 409",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2336,13 +3466,17 @@
           ]
         },
         {
-          "name": "064 · POST /api/clientes – faltan campos obligatorios → 400",
+          "name": "086 · POST /api/clientes – faltan campos obligatorios → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2379,13 +3513,17 @@
           ]
         },
         {
-          "name": "065 · POST /api/clientes – DNI con letras → 400",
+          "name": "087 · POST /api/clientes – DNI con letras → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2422,13 +3560,17 @@
           ]
         },
         {
-          "name": "066 · POST /api/clientes – localidad inexistente → 400",
+          "name": "088 · POST /api/clientes – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2465,13 +3607,17 @@
           ]
         },
         {
-          "name": "067 · POST /api/clientes – tipo de documento inexistente → 400",
+          "name": "089 · POST /api/clientes – tipo de documento inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2508,13 +3654,17 @@
           ]
         },
         {
-          "name": "068 · PUT /api/clientes/:id – reemplazo",
+          "name": "090 · PUT /api/clientes/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2552,13 +3702,17 @@
           ]
         },
         {
-          "name": "069 · PATCH /api/clientes/:id – parcial",
+          "name": "091 · PATCH /api/clientes/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2596,13 +3750,17 @@
           ]
         },
         {
-          "name": "070 · PATCH /api/clientes/:id – sin campos válidos → 400",
+          "name": "092 · PATCH /api/clientes/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2640,13 +3798,17 @@
           ]
         },
         {
-          "name": "071 · PATCH /api/clientes/:id – DNI corto → 400",
+          "name": "093 · PATCH /api/clientes/:id – DNI corto → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -2684,10 +3846,15 @@
           ]
         },
         {
-          "name": "072 · DELETE /api/clientes/:id – recién creado",
+          "name": "094 · DELETE /api/clientes/:id – recién creado",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes/{{id_cliente_nuevo}}",
               "host": [
@@ -2714,10 +3881,15 @@
           ]
         },
         {
-          "name": "073 · DELETE /api/clientes/1 → 409",
+          "name": "095 · DELETE /api/clientes/1 → 409",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/clientes/1",
               "host": [
@@ -2747,14 +3919,19 @@
       ]
     },
     {
-      "name": "05 · Empleados (soft delete)",
+      "name": "06 · Empleados (soft delete)",
       "description": "El DELETE no borra: pone activo=false. Por eso el GET posterior devuelve 404 y PUT /:id/reactivar lo devuelve a 200.",
       "item": [
         {
-          "name": "074 · GET /api/empleados",
+          "name": "096 · GET /api/empleados",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados",
               "host": [
@@ -2781,10 +3958,15 @@
           ]
         },
         {
-          "name": "075 · GET /api/empleados – filtros",
+          "name": "097 · GET /api/empleados – filtros",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados?nombre=Carlos&apellido=Giménez",
               "host": [
@@ -2821,10 +4003,15 @@
           ]
         },
         {
-          "name": "076 · GET /api/empleados – filtro inválido → 400",
+          "name": "098 · GET /api/empleados – filtro inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados?id_localidad=abc",
               "host": [
@@ -2856,10 +4043,15 @@
           ]
         },
         {
-          "name": "077 · GET /api/empleados/estadisticas",
+          "name": "099 · GET /api/empleados/estadisticas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/estadisticas",
               "host": [
@@ -2887,10 +4079,15 @@
           ]
         },
         {
-          "name": "078 · GET /api/empleados/:id",
+          "name": "100 · GET /api/empleados/:id",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/1",
               "host": [
@@ -2917,10 +4114,15 @@
           ]
         },
         {
-          "name": "079 · GET /api/empleados/:id inexistente → 404",
+          "name": "101 · GET /api/empleados/:id inexistente → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/999999",
               "host": [
@@ -2947,10 +4149,15 @@
           ]
         },
         {
-          "name": "080 · GET /api/empleados/:id inválido → 400",
+          "name": "102 · GET /api/empleados/:id inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/abc",
               "host": [
@@ -2977,13 +4184,17 @@
           ]
         },
         {
-          "name": "081 · POST /api/empleados – crear OK",
+          "name": "103 · POST /api/empleados – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3021,13 +4232,17 @@
           ]
         },
         {
-          "name": "082 · POST /api/empleados – sin apellido → 400",
+          "name": "104 · POST /api/empleados – sin apellido → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3064,13 +4279,17 @@
           ]
         },
         {
-          "name": "083 · POST /api/empleados – fecha en mal formato → 400",
+          "name": "105 · POST /api/empleados – fecha en mal formato → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3108,13 +4327,17 @@
           ]
         },
         {
-          "name": "084 · POST /api/empleados – localidad inexistente → 400",
+          "name": "106 · POST /api/empleados – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3151,13 +4374,17 @@
           ]
         },
         {
-          "name": "085 · PUT /api/empleados/:id – reemplazo",
+          "name": "107 · PUT /api/empleados/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3195,13 +4422,17 @@
           ]
         },
         {
-          "name": "086 · PATCH /api/empleados/:id – parcial",
+          "name": "108 · PATCH /api/empleados/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3239,13 +4470,17 @@
           ]
         },
         {
-          "name": "087 · PATCH /api/empleados/:id – sin campos válidos → 400",
+          "name": "109 · PATCH /api/empleados/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3283,10 +4518,15 @@
           ]
         },
         {
-          "name": "088 · DELETE /api/empleados/:id – baja lógica",
+          "name": "110 · DELETE /api/empleados/:id – baja lógica",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/{{id_empleado_nuevo}}",
               "host": [
@@ -3314,10 +4554,15 @@
           ]
         },
         {
-          "name": "089 · GET /api/empleados/:id – dado de baja → 404",
+          "name": "111 · GET /api/empleados/:id – dado de baja → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/{{id_empleado_nuevo}}",
               "host": [
@@ -3345,10 +4590,15 @@
           ]
         },
         {
-          "name": "090 · PUT /api/empleados/:id/reactivar",
+          "name": "112 · PUT /api/empleados/:id/reactivar",
           "request": {
             "method": "PUT",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/{{id_empleado_nuevo}}/reactivar",
               "host": [
@@ -3376,10 +4626,15 @@
           ]
         },
         {
-          "name": "091 · GET /api/empleados/:id – reactivado → 200",
+          "name": "113 · GET /api/empleados/:id – reactivado → 200",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/{{id_empleado_nuevo}}",
               "host": [
@@ -3406,10 +4661,15 @@
           ]
         },
         {
-          "name": "092 · PUT /api/empleados/999999/reactivar → 404",
+          "name": "114 · PUT /api/empleados/999999/reactivar → 404",
           "request": {
             "method": "PUT",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/999999/reactivar",
               "host": [
@@ -3437,10 +4697,15 @@
           ]
         },
         {
-          "name": "093 · PUT /api/empleados/abc/reactivar → 400",
+          "name": "115 · PUT /api/empleados/abc/reactivar → 400",
           "request": {
             "method": "PUT",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/empleados/abc/reactivar",
               "host": [
@@ -3470,14 +4735,19 @@
       ]
     },
     {
-      "name": "06 · Compañías de envío + cobertura por localidad",
+      "name": "07 · Compañías de envío + cobertura por localidad",
       "description": "Además del CRUD, tiene las rutas anidadas de cobertura: GET/POST/DELETE .../:id/localidades.",
       "item": [
         {
-          "name": "094 · GET /api/companias",
+          "name": "116 · GET /api/companias",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias",
               "host": [
@@ -3504,10 +4774,15 @@
           ]
         },
         {
-          "name": "095 · GET /api/companias – filtro por nombre",
+          "name": "117 · GET /api/companias – filtro por nombre",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias?nombre=OCA",
               "host": [
@@ -3539,10 +4814,15 @@
           ]
         },
         {
-          "name": "096 · GET /api/companias/estadisticas",
+          "name": "118 · GET /api/companias/estadisticas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/estadisticas",
               "host": [
@@ -3570,10 +4850,15 @@
           ]
         },
         {
-          "name": "097 · GET /api/companias/:id/localidades",
+          "name": "119 · GET /api/companias/:id/localidades",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/1/localidades",
               "host": [
@@ -3602,10 +4887,15 @@
           ]
         },
         {
-          "name": "098 · GET /api/companias/999999/localidades → 404",
+          "name": "120 · GET /api/companias/999999/localidades → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/999999/localidades",
               "host": [
@@ -3633,10 +4923,15 @@
           ]
         },
         {
-          "name": "099 · GET /api/companias/abc/localidades → 400",
+          "name": "121 · GET /api/companias/abc/localidades → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/abc/localidades",
               "host": [
@@ -3664,13 +4959,17 @@
           ]
         },
         {
-          "name": "100 · POST /api/companias – crear OK",
+          "name": "122 · POST /api/companias – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3708,13 +5007,17 @@
           ]
         },
         {
-          "name": "101 · POST /api/companias – sin nombre → 400",
+          "name": "123 · POST /api/companias – sin nombre → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3751,13 +5054,17 @@
           ]
         },
         {
-          "name": "102 · PUT /api/companias/:id – reemplazo",
+          "name": "124 · PUT /api/companias/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3795,13 +5102,17 @@
           ]
         },
         {
-          "name": "103 · PATCH /api/companias/:id – parcial",
+          "name": "125 · PATCH /api/companias/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3839,13 +5150,17 @@
           ]
         },
         {
-          "name": "104 · PATCH /api/companias/:id – sin campos válidos → 400",
+          "name": "126 · PATCH /api/companias/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3883,13 +5198,17 @@
           ]
         },
         {
-          "name": "105 · POST /api/companias/:id/localidades – agregar cobertura",
+          "name": "127 · POST /api/companias/:id/localidades – agregar cobertura",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3929,13 +5248,17 @@
           ]
         },
         {
-          "name": "106 · POST .../localidades – repetida → 409",
+          "name": "128 · POST .../localidades – repetida → 409",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -3975,13 +5298,17 @@
           ]
         },
         {
-          "name": "107 · POST .../localidades – sin id_localidad → 400",
+          "name": "129 · POST .../localidades – sin id_localidad → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4020,13 +5347,17 @@
           ]
         },
         {
-          "name": "108 · POST .../localidades – localidad inexistente → 400",
+          "name": "130 · POST .../localidades – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4065,13 +5396,17 @@
           ]
         },
         {
-          "name": "109 · POST .../localidades – costo de envío negativo → 400",
+          "name": "131 · POST .../localidades – costo de envío negativo → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4110,10 +5445,15 @@
           ]
         },
         {
-          "name": "110 · GET .../localidades – cobertura cargada",
+          "name": "132 · GET .../localidades – cobertura cargada",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/{{id_compania_nueva}}/localidades",
               "host": [
@@ -4141,10 +5481,15 @@
           ]
         },
         {
-          "name": "111 · DELETE .../localidades/:idLocalidad – quitar cobertura",
+          "name": "133 · DELETE .../localidades/:idLocalidad – quitar cobertura",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/{{id_compania_nueva}}/localidades/2",
               "host": [
@@ -4173,10 +5518,15 @@
           ]
         },
         {
-          "name": "112 · DELETE .../localidades/:idLocalidad – ya borrada → 404",
+          "name": "134 · DELETE .../localidades/:idLocalidad – ya borrada → 404",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/{{id_compania_nueva}}/localidades/2",
               "host": [
@@ -4205,10 +5555,15 @@
           ]
         },
         {
-          "name": "113 · DELETE .../localidades/:idLocalidad inválido → 400",
+          "name": "135 · DELETE .../localidades/:idLocalidad inválido → 400",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/{{id_compania_nueva}}/localidades/abc",
               "host": [
@@ -4237,10 +5592,15 @@
           ]
         },
         {
-          "name": "114 · DELETE /api/companias/:id – recién creada",
+          "name": "136 · DELETE /api/companias/:id – recién creada",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/{{id_compania_nueva}}",
               "host": [
@@ -4267,10 +5627,15 @@
           ]
         },
         {
-          "name": "115 · DELETE /api/companias/1 → 409",
+          "name": "137 · DELETE /api/companias/1 → 409",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/companias/1",
               "host": [
@@ -4300,14 +5665,19 @@
       ]
     },
     {
-      "name": "07 · Pedidos",
+      "name": "08 · Pedidos",
       "description": "El total lo recalcula el servidor: aunque mandes total, se guarda 0 hasta que agregues detalles. Si no mandás dirección de envío, se congela la del cliente (patrón instantánea).",
       "item": [
         {
-          "name": "116 · GET /api/pedidos",
+          "name": "138 · GET /api/pedidos",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos",
               "host": [
@@ -4333,10 +5703,15 @@
           ]
         },
         {
-          "name": "117 · GET /api/pedidos – filtro por cliente",
+          "name": "139 · GET /api/pedidos – filtro por cliente",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?cliente=Juan",
               "host": [
@@ -4369,10 +5744,15 @@
           ]
         },
         {
-          "name": "118 · GET /api/pedidos – filtro por empleado",
+          "name": "140 · GET /api/pedidos – filtro por empleado",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?empleado=Martín",
               "host": [
@@ -4404,10 +5784,15 @@
           ]
         },
         {
-          "name": "119 · GET /api/pedidos – filtro por estado",
+          "name": "141 · GET /api/pedidos – filtro por estado",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?estado=pendiente",
               "host": [
@@ -4440,10 +5825,15 @@
           ]
         },
         {
-          "name": "120 · GET /api/pedidos – filtro por rango de fechas",
+          "name": "142 · GET /api/pedidos – filtro por rango de fechas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?desde=2026-09-01&hasta=2026-10-01",
               "host": [
@@ -4480,10 +5870,15 @@
           ]
         },
         {
-          "name": "121 · GET /api/pedidos – filtro por localidad de envío",
+          "name": "143 · GET /api/pedidos – filtro por localidad de envío",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?id_localidad=1",
               "host": [
@@ -4515,10 +5910,15 @@
           ]
         },
         {
-          "name": "122 · GET /api/pedidos – estado inválido → 400",
+          "name": "144 · GET /api/pedidos – estado inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?estado=borrador",
               "host": [
@@ -4550,10 +5950,15 @@
           ]
         },
         {
-          "name": "123 · GET /api/pedidos – fecha inválida → 400",
+          "name": "145 · GET /api/pedidos – fecha inválida → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos?desde=01-09-2026",
               "host": [
@@ -4585,10 +5990,15 @@
           ]
         },
         {
-          "name": "124 · GET /api/pedidos/estadisticas",
+          "name": "146 · GET /api/pedidos/estadisticas",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/estadisticas",
               "host": [
@@ -4616,10 +6026,15 @@
           ]
         },
         {
-          "name": "125 · GET /api/pedidos/totales-por-cliente",
+          "name": "147 · GET /api/pedidos/totales-por-cliente",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/totales-por-cliente",
               "host": [
@@ -4647,10 +6062,15 @@
           ]
         },
         {
-          "name": "126 · GET /api/pedidos/:id",
+          "name": "148 · GET /api/pedidos/:id",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/1",
               "host": [
@@ -4678,10 +6098,15 @@
           ]
         },
         {
-          "name": "127 · GET /api/pedidos/:id inexistente → 404",
+          "name": "149 · GET /api/pedidos/:id inexistente → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/999999",
               "host": [
@@ -4708,10 +6133,15 @@
           ]
         },
         {
-          "name": "128 · GET /api/pedidos/:id inválido → 400",
+          "name": "150 · GET /api/pedidos/:id inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/abc",
               "host": [
@@ -4738,13 +6168,17 @@
           ]
         },
         {
-          "name": "129 · POST /api/pedidos – crear OK",
+          "name": "151 · POST /api/pedidos – crear OK",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4783,10 +6217,15 @@
           ]
         },
         {
-          "name": "130 · GET /api/pedidos/:id – total en 0 e instantánea de dirección",
+          "name": "152 · GET /api/pedidos/:id – total en 0 e instantánea de dirección",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_nuevo}}",
               "host": [
@@ -4815,13 +6254,17 @@
           ]
         },
         {
-          "name": "131 · POST /api/pedidos – sin id_empleado → 400",
+          "name": "153 · POST /api/pedidos – sin id_empleado → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4858,13 +6301,17 @@
           ]
         },
         {
-          "name": "132 · POST /api/pedidos – cliente inexistente → 400",
+          "name": "154 · POST /api/pedidos – cliente inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4902,13 +6349,17 @@
           ]
         },
         {
-          "name": "133 · POST /api/pedidos – estado fuera del catálogo → 400",
+          "name": "155 · POST /api/pedidos – estado fuera del catálogo → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4945,13 +6396,17 @@
           ]
         },
         {
-          "name": "134 · POST /api/pedidos – moneda que no es de 3 letras → 400",
+          "name": "156 · POST /api/pedidos – moneda que no es de 3 letras → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -4988,13 +6443,17 @@
           ]
         },
         {
-          "name": "135 · POST /api/pedidos – tipo_cambio en cero → 400",
+          "name": "157 · POST /api/pedidos – tipo_cambio en cero → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5031,13 +6490,17 @@
           ]
         },
         {
-          "name": "136 · POST /api/pedidos – id_estado inexistente → 400",
+          "name": "158 · POST /api/pedidos – id_estado inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5074,13 +6537,17 @@
           ]
         },
         {
-          "name": "137 · PUT /api/pedidos/:id – reemplazo",
+          "name": "159 · PUT /api/pedidos/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5118,13 +6585,17 @@
           ]
         },
         {
-          "name": "138 · PATCH /api/pedidos/:id – cambiar estado",
+          "name": "160 · PATCH /api/pedidos/:id – cambiar estado",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5162,13 +6633,17 @@
           ]
         },
         {
-          "name": "139 · PATCH /api/pedidos/:id – solo total (lo ignora el servidor) → 400",
+          "name": "161 · PATCH /api/pedidos/:id – solo total (lo ignora el servidor) → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5207,10 +6682,15 @@
           ]
         },
         {
-          "name": "140 · DELETE /api/pedidos/:id – recién creado",
+          "name": "162 · DELETE /api/pedidos/:id – recién creado",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_nuevo}}",
               "host": [
@@ -5238,10 +6718,15 @@
           ]
         },
         {
-          "name": "141 · GET /api/pedidos/:id – borrado → 404",
+          "name": "163 · GET /api/pedidos/:id – borrado → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_nuevo}}",
               "host": [
@@ -5270,14 +6755,19 @@
       ]
     },
     {
-      "name": "08 · Detalles de pedido (clave compuesta)",
+      "name": "09 · Detalles de pedido (clave compuesta)",
       "description": "Un detalle se identifica por la pareja (id_pedido, id_producto): /api/detalles/1/3. Ni el precio_unitario de venta ni el subtotal se mandan en el POST: los calcula el servidor y al mismo tiempo recalcula el total del pedido. Esta carpeta crea su propio producto y pedido y los borra al final.",
       "item": [
         {
-          "name": "142 · GET /api/detalles",
+          "name": "164 · GET /api/detalles",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles",
               "host": [
@@ -5304,10 +6794,15 @@
           ]
         },
         {
-          "name": "143 · GET /api/detalles – filtro por producto",
+          "name": "165 · GET /api/detalles – filtro por producto",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles?producto=1",
               "host": [
@@ -5339,10 +6834,15 @@
           ]
         },
         {
-          "name": "144 · GET /api/detalles – filtro inválido → 400",
+          "name": "166 · GET /api/detalles – filtro inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles?producto=abc",
               "host": [
@@ -5374,10 +6874,15 @@
           ]
         },
         {
-          "name": "145 · GET /api/detalles/pedido/:id_pedido",
+          "name": "167 · GET /api/detalles/pedido/:id_pedido",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/pedido/1",
               "host": [
@@ -5405,10 +6910,15 @@
           ]
         },
         {
-          "name": "146 · GET /api/detalles/pedido/:id_pedido – con filtro de producto",
+          "name": "168 · GET /api/detalles/pedido/:id_pedido – con filtro de producto",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/pedido/1?producto=3",
               "host": [
@@ -5443,10 +6953,15 @@
           ]
         },
         {
-          "name": "147 · GET /api/detalles/pedido/:id_pedido inválido → 400",
+          "name": "169 · GET /api/detalles/pedido/:id_pedido inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/pedido/abc",
               "host": [
@@ -5474,10 +6989,15 @@
           ]
         },
         {
-          "name": "148 · GET /api/detalles/mas-vendidos",
+          "name": "170 · GET /api/detalles/mas-vendidos",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/mas-vendidos",
               "host": [
@@ -5505,10 +7025,15 @@
           ]
         },
         {
-          "name": "149 · GET /api/detalles/:id_pedido/:id_producto",
+          "name": "171 · GET /api/detalles/:id_pedido/:id_producto",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/1/3",
               "host": [
@@ -5537,10 +7062,15 @@
           ]
         },
         {
-          "name": "150 · GET /api/detalles/:id_pedido/:id_producto inexistente → 404",
+          "name": "172 · GET /api/detalles/:id_pedido/:id_producto inexistente → 404",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/999999/999999",
               "host": [
@@ -5568,10 +7098,15 @@
           ]
         },
         {
-          "name": "151 · GET /api/detalles/:id_pedido/:id_producto inválido → 400",
+          "name": "173 · GET /api/detalles/:id_pedido/:id_producto inválido → 400",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/abc/3",
               "host": [
@@ -5599,13 +7134,17 @@
           ]
         },
         {
-          "name": "152 · SETUP – crear producto",
+          "name": "174 · SETUP – crear producto",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5644,13 +7183,17 @@
           ]
         },
         {
-          "name": "153 · SETUP – crear pedido",
+          "name": "175 · SETUP – crear pedido",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5688,13 +7231,17 @@
           ]
         },
         {
-          "name": "154 · POST /api/detalles – agregar producto al pedido",
+          "name": "176 · POST /api/detalles – agregar producto al pedido",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5732,13 +7279,17 @@
           ]
         },
         {
-          "name": "155 · POST /api/detalles – repetido → 409",
+          "name": "177 · POST /api/detalles – repetido → 409",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5776,13 +7327,17 @@
           ]
         },
         {
-          "name": "156 · POST /api/detalles – cantidad en cero → 400",
+          "name": "178 · POST /api/detalles – cantidad en cero → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5819,13 +7374,17 @@
           ]
         },
         {
-          "name": "157 · POST /api/detalles – producto inexistente → 404",
+          "name": "179 · POST /api/detalles – producto inexistente → 404",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5862,13 +7421,17 @@
           ]
         },
         {
-          "name": "158 · POST /api/detalles – pedido inexistente → 400",
+          "name": "180 · POST /api/detalles – pedido inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -5905,10 +7468,15 @@
           ]
         },
         {
-          "name": "159 · GET /api/detalles/pedido/:id – el que acabamos de crear",
+          "name": "181 · GET /api/detalles/pedido/:id – el que acabamos de crear",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/pedido/{{id_pedido_detalle}}",
               "host": [
@@ -5936,10 +7504,15 @@
           ]
         },
         {
-          "name": "160 · GET /api/pedidos/:id – total recalculado",
+          "name": "182 · GET /api/pedidos/:id – total recalculado",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_detalle}}",
               "host": [
@@ -5967,13 +7540,17 @@
           ]
         },
         {
-          "name": "161 · PUT /api/detalles/:id_pedido/:id_producto – reemplazar",
+          "name": "183 · PUT /api/detalles/:id_pedido/:id_producto – reemplazar",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -6013,10 +7590,15 @@
           ]
         },
         {
-          "name": "162 · GET /api/pedidos/:id – total tras el PUT",
+          "name": "184 · GET /api/pedidos/:id – total tras el PUT",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_detalle}}",
               "host": [
@@ -6043,13 +7625,17 @@
           ]
         },
         {
-          "name": "163 · PUT /api/detalles – sin campos obligatorios → 400",
+          "name": "185 · PUT /api/detalles – sin campos obligatorios → 400",
           "request": {
             "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -6088,13 +7674,17 @@
           ]
         },
         {
-          "name": "164 · PATCH /api/detalles/:id_pedido/:id_producto – parcial",
+          "name": "186 · PATCH /api/detalles/:id_pedido/:id_producto – parcial",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -6133,10 +7723,15 @@
           ]
         },
         {
-          "name": "165 · GET /api/pedidos/:id – total tras el PATCH",
+          "name": "187 · GET /api/pedidos/:id – total tras el PATCH",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_detalle}}",
               "host": [
@@ -6163,13 +7758,17 @@
           ]
         },
         {
-          "name": "166 · PATCH /api/detalles – el subtotal no se manda → 400",
+          "name": "188 · PATCH /api/detalles – el subtotal no se manda → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -6209,13 +7808,17 @@
           ]
         },
         {
-          "name": "167 · PATCH /api/detalles – precio negativo → 400",
+          "name": "189 · PATCH /api/detalles – precio negativo → 400",
           "request": {
             "method": "PATCH",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
               }
             ],
             "url": {
@@ -6254,10 +7857,15 @@
           ]
         },
         {
-          "name": "168 · DELETE /api/detalles/:id_pedido/:id_producto",
+          "name": "190 · DELETE /api/detalles/:id_pedido/:id_producto",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/{{id_pedido_detalle}}/{{id_producto_detalle}}",
               "host": [
@@ -6285,10 +7893,15 @@
           ]
         },
         {
-          "name": "169 · DELETE /api/detalles/:id_pedido/:id_producto – ya borrado → 404",
+          "name": "191 · DELETE /api/detalles/:id_pedido/:id_producto – ya borrado → 404",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/detalles/{{id_pedido_detalle}}/{{id_producto_detalle}}",
               "host": [
@@ -6316,10 +7929,15 @@
           ]
         },
         {
-          "name": "170 · GET /api/pedidos/:id – total en cero sin detalles",
+          "name": "192 · GET /api/pedidos/:id – total en cero sin detalles",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_detalle}}",
               "host": [
@@ -6346,10 +7964,15 @@
           ]
         },
         {
-          "name": "171 · TEARDOWN – borrar el pedido",
+          "name": "193 · TEARDOWN – borrar el pedido",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/pedidos/{{id_pedido_detalle}}",
               "host": [
@@ -6376,10 +7999,15 @@
           ]
         },
         {
-          "name": "172 · TEARDOWN – borrar el producto",
+          "name": "194 · TEARDOWN – borrar el producto",
           "request": {
             "method": "DELETE",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/productos/{{id_producto_detalle}}",
               "host": [
@@ -6409,14 +8037,19 @@
       ]
     },
     {
-      "name": "09 · Informes",
+      "name": "10 · Informes",
       "description": "Endpoints de solo lectura con SQL crudo ($queryRaw). No reciben parámetros.",
       "item": [
         {
-          "name": "173 · GET /api/informe – informe general",
+          "name": "195 · GET /api/informe – informe general",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/informe",
               "host": [
@@ -6443,10 +8076,15 @@
           ]
         },
         {
-          "name": "174 · GET /api/informe/localidades – informe territorial",
+          "name": "196 · GET /api/informe/localidades – informe territorial",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/informe/localidades",
               "host": [
@@ -6480,6 +8118,18 @@
     {
       "key": "baseUrl",
       "value": "http://localhost:3000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "token_operador",
+      "value": ""
+    },
+    {
+      "key": "id_usuario_operador",
+      "value": "2"
     },
     {
       "key": "id_localidad_nueva",
