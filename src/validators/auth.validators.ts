@@ -97,8 +97,10 @@ export const actualizarUsuario: Schema = {
 };
 
 // PATCH /api/usuarios/:id  (solo admin) -> solo lo que llega. Sin `rol`.
+// El username lleva el mismo mínimo (3) que el alta, el reemplazo y el login:
+// si no, un PATCH podría dejar una cuenta que ya no puede autenticarse.
 export const actualizarUsuarioParcial: Schema = {
-    username: textoOpcional('username', 50),
+    username: textoOpcional('username', 50, 3),
     password: passwordOpcional,
     email: emailOpcional,
     id_empleado: empleadoOpcional

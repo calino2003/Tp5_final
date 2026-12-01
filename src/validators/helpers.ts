@@ -11,11 +11,18 @@ export const textoObligatorio = (campo: string, max: number, min = 2): ParamSche
     isLength: { options: { min, max }, errorMessage: `El campo '${campo}' debe tener entre ${min} y ${max} caracteres.` }
 });
 
-// Texto opcional: si no llega no pasa nada; si llega tiene que ser texto y respetar el largo
-export const textoOpcional = (campo: string, max: number): ParamSchema => ({
+// Texto opcional: si no llega no pasa nada; si llega tiene que ser texto y
+// respetar el largo. `min` es opcional y por defecto 0 (sin mínimo), para no
+// cambiar el comportamiento de los campos que hoy solo piden máximo.
+export const textoOpcional = (campo: string, max: number, min = 0): ParamSchema => ({
     optional: true,
     isString: { errorMessage: `El campo '${campo}' debe ser texto.` },
-    isLength: { options: { max }, errorMessage: `El campo '${campo}' no puede superar los ${max} caracteres.` }
+    isLength: {
+        options: { min, max },
+        errorMessage: min > 0
+            ? `El campo '${campo}' debe tener entre ${min} y ${max} caracteres.`
+            : `El campo '${campo}' no puede superar los ${max} caracteres.`
+    }
 });
 
 // Texto opcional para los filtros de la query (?nombre=...): admite el string vacío y lo ignora

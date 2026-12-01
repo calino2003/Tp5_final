@@ -51,7 +51,8 @@
                   "pm.test(\"Devuelve un JWT con puntos\", function () { pm.expect(pm.response.json().token).to.be.a(\"string\").that.include(\".\"); });",
                   "pm.test(\"El rol es admin\", function () { pm.expect(pm.response.json().usuario.rol).to.eql(\"admin\"); });",
                   "pm.test(\"No devuelve el hash de la contraseña\", function () { pm.expect(pm.response.json().usuario).to.not.have.property(\"password\"); });",
-                  "pm.collectionVariables.set(\"token\", pm.response.json().token);"
+                  "pm.collectionVariables.set(\"token\", pm.response.json().token);",
+                  "pm.collectionVariables.set(\"sufijo_prueba\", String(Date.now()));"
                 ]
               }
             }
@@ -905,6 +906,1457 @@
               }
             }
           ]
+        },
+        {
+          "name": "023 · POST /api/usuarios – crear admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "Alta con rol explícito. Solo admin puede llegar acá.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_admin_{{sufijo_prueba}}\",\n  \"password\": \"Admin12345\",\n  \"email\": \"test.admin@distribuidora.com\",\n  \"rol\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", function () { pm.response.toHaveStatus(201); });",
+                  "pm.test(\"Devuelve el id creado\", function () { pm.expect(pm.response.json().id_usuario).to.be.a(\"number\"); });",
+                  "pm.collectionVariables.set(\"id_usuario_admin_prueba\", pm.response.json().id_usuario);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "024 · GET /api/usuarios/:id – el recién creado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Detalle sin el hash y con el rol que pedimos."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Quedó con rol admin\", function () { pm.expect(pm.response.json().rol).to.eql(\"admin\"); });",
+                  "pm.test(\"Está activo\", function () { pm.expect(pm.response.json().activo).to.be.true; });",
+                  "pm.test(\"No expone el hash\", function () { pm.expect(pm.response.json()).to.not.have.property(\"password\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "025 · Login con el nuevo admin recién creado",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "La contraseña se guardó hasheada y sirve para autenticar.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_admin_{{sufijo_prueba}}\",\n  \"password\": \"Admin12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Su rol es admin\", function () { pm.expect(pm.response.json().usuario.rol).to.eql(\"admin\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "026 · POST /api/usuarios – sin rol queda operador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "Si el cliente no manda rol, aplica el default del esquema: lo decide el servidor, no el request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_sinrol_{{sufijo_prueba}}\",\n  \"password\": \"Prueba12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", function () { pm.response.toHaveStatus(201); });",
+                  "pm.test(\"Devuelve el id creado\", function () { pm.expect(pm.response.json().id_usuario).to.be.a(\"number\"); });",
+                  "pm.collectionVariables.set(\"id_usuario_sinrol_prueba\", pm.response.json().id_usuario);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "027 · GET del usuario sin rol → operador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_sinrol_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_sinrol_prueba}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Quedó con el rol por defecto\", function () { pm.expect(pm.response.json().rol).to.eql(\"operador\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "028 · POST /api/usuarios – username duplicado → 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "UNIQUE en username → P2002 → 409 (mismo manejo que DNI y CUIT).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"cgimenez\",\n  \"password\": \"Cualquiera1234\",\n  \"rol\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", function () { pm.response.toHaveStatus(409); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Ya existe un registro con ese valor (dato duplicado).\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "029 · POST /api/usuarios con contraseña corta → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "La validación corta antes de bcrypt: mínimo 8 caracteres.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_corto_{{sufijo_prueba}}\",\n  \"password\": \"123\",\n  \"rol\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Detalla los campos inválidos\", function () { pm.expect(pm.response.json().detalles).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "030 · POST /api/usuarios con rol fuera del catálogo → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "La validación y el ENUM de la BD comparten el mismo catálogo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_rol_{{sufijo_prueba}}\",\n  \"password\": \"Prueba12345\",\n  \"rol\": \"superusuario\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Detalla los campos inválidos\", function () { pm.expect(pm.response.json().detalles).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "031 · POST /api/usuarios con id_empleado inexistente → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "La validación custom consulta la tabla empleados antes de tocar la BD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_emp_{{sufijo_prueba}}\",\n  \"password\": \"Prueba12345\",\n  \"id_empleado\": 999999\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Detalla los campos inválidos\", function () { pm.expect(pm.response.json().detalles).to.be.an(\"array\").that.is.not.empty; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "032 · Operador intenta crear usuario → 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_operador}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios"
+              ]
+            },
+            "description": "La administración de cuentas es solo admin.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_403_{{sufijo_prueba}}\",\n  \"password\": \"Prueba12345\",\n  \"rol\": \"admin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", function () { pm.response.toHaveStatus(403); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"No tenés permiso para realizar esta operación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "033 · PATCH /api/usuarios/:id – solo el email",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Modificación parcial: solo toca lo que llega, el resto queda igual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"despues@distribuidora.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario actualizado parcialmente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "034 · PATCH – el username no se tocó",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"El username siguió igual\", function () { pm.expect(pm.response.json().username).to.eql(\"test_admin_\" + pm.collectionVariables.get(\"sufijo_prueba\")); });",
+                  "pm.test(\"El email sí cambió\", function () { pm.expect(pm.response.json().email).to.eql(\"despues@distribuidora.com\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "035 · PATCH sin campos válidos → 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "matchedData deja el body vacío -> no hay nada que modificar.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"campo_inexistente\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Debe enviar al menos un campo válido a modificar.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "036 · PATCH con \"rol\" en el body → lo ignora",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Segunda prueba de anti-escalada, ahora por PATCH. El esquema no incluye rol.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"otro@distribuidora.com\",\n  \"rol\": \"operador\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario actualizado parcialmente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "037 · …el rol no cambió",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Sigue siendo admin\", function () { pm.expect(pm.response.json().rol).to.eql(\"admin\"); });",
+                  "pm.test(\"El email del PATCH anterior sí se aplicó\", function () { pm.expect(pm.response.json().email).to.eql(\"otro@distribuidora.com\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "038 · PATCH /api/usuarios/:id – cambiar el username",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "El username es único y es lo que se usa para loguearse.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"renombrado_{{sufijo_prueba}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario actualizado parcialmente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "039 · …quedó con el username nuevo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"El username cambió\", function () { pm.expect(pm.response.json().username).to.eql(\"renombrado_\" + pm.collectionVariables.get(\"sufijo_prueba\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "040 · Login con el username VIEJO → 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "El nombre anterior deja de existir: la contraseña no lo rescatan.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"test_admin_{{sufijo_prueba}}\",\n  \"password\": \"Admin12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", function () { pm.response.toHaveStatus(401); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Credenciales inválidas.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "041 · Login con el username NUEVO → 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "La cuenta sigue siendo la misma: misma contraseña, mismo rol, otro nombre.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"renombrado_{{sufijo_prueba}}\",\n  \"password\": \"Admin12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Conserva el rol admin\", function () { pm.expect(pm.response.json().usuario.rol).to.eql(\"admin\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "042 · PATCH con username ya usado → 409",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "El UNIQUE de username aplica igual que en el alta.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"vendedor1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", function () { pm.response.toHaveStatus(409); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Ya existe un registro con ese valor (dato duplicado).\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "043 · PATCH con username de 2 caracteres → 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Regresión: el mínimo del PATCH tiene que ser el mismo que el del login (3), si no se podría crear una cuenta que ya no puede autenticarse.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"ab\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Detalla los campos inválidos\", function () { pm.expect(pm.response.json().detalles).to.be.an(\"array\").that.is.not.empty; });",
+                  "pm.test(\"Detalla el campo username\", function () { const d = pm.response.json().detalles.find(x => x.campo === \"username\"); pm.expect(d, \"no llegó el detalle de username\").to.exist; pm.expect(d.mensaje).to.eql(\"El campo 'username' debe tener entre 3 y 50 caracteres.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "044 · …el username no se rompió",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Los dos PATCH anteriores fallaron, así que el nombre debió quedar intacto."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Sigue con el username bueno\", function () { pm.expect(pm.response.json().username).to.eql(\"renombrado_\" + pm.collectionVariables.get(\"sufijo_prueba\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "045 · PUT /api/usuarios/:id – reemplazo completo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Cambia username, password y email de una. SIN rol: el PUT no lo acepta.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"modificado_{{sufijo_prueba}}\",\n  \"password\": \"NuevaClave1234\",\n  \"email\": \"reemplazado@distribuidora.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario actualizado exitosamente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "046 · Login con la contraseña que cambió el PUT",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Comprueba que el PUT hasheó la contraseña nueva y que sirve para autenticar.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"modificado_{{sufijo_prueba}}\",\n  \"password\": \"NuevaClave1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Autentica con la clave nueva\", function () { pm.expect(pm.response.json().usuario.rol).to.eql(\"admin\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "047 · PUT /api/usuarios/:id/rol – cambio exitoso",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}/rol",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}",
+                "rol"
+              ]
+            },
+            "description": "Único camino para cambiar el rol. Acá con admin y un valor del catálogo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rol\": \"lectura\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Rol actualizado a 'lectura' exitosamente\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "048 · …el rol quedó en lectura",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Rol cambiado\", function () { pm.expect(pm.response.json().rol).to.eql(\"lectura\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "049 · PATCH /api/usuarios/:id inválido → 400",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "abc"
+              ]
+            },
+            "description": "leerId() exige un entero positivo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"algo@ejemplo.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", function () { pm.response.toHaveStatus(400); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"El ID debe ser un número entero positivo.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "050 · PATCH /api/usuarios/:id inexistente → 404",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "999999"
+              ]
+            },
+            "description": "Ojo con el orden: la validación del body corre ANTES de buscar el registro.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"algo@ejemplo.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", function () { pm.response.toHaveStatus(404); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Registro no encontrado.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "051 · GET /api/usuarios/:id inexistente → 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "999999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", function () { pm.response.toHaveStatus(404); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Usuario no encontrado.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "052 · PUT /api/usuarios/999999/reactivar → 404",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/999999/reactivar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "999999",
+                "reactivar"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", function () { pm.response.toHaveStatus(404); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"Registro no encontrado.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "053 · Operador intenta modificar un usuario → 403",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_operador}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Cualquier escritura sobre cuentas es solo admin.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"hackeador@distribuidora.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", function () { pm.response.toHaveStatus(403); });",
+                  "pm.test(\"Devuelve el error esperado\", function () { pm.expect(pm.response.json().error).to.eql(\"No tenés permiso para realizar esta operación.\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "054 · DELETE /api/usuarios/:id – el admin de prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_admin_prueba}}"
+              ]
+            },
+            "description": "Baja lógica: queda activo=false para conservar el historial."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });",
+                  "pm.test(\"Devuelve el mensaje de éxito\", function () { pm.expect(pm.response.json().mensaje).to.eql(\"Usuario desactivado exitosamente (no se borra para conservar su historial)\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "055 · DELETE /api/usuarios/:id – el sin-rol de prueba",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/usuarios/{{id_usuario_sinrol_prueba}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "usuarios",
+                "{{id_usuario_sinrol_prueba}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", function () { pm.response.toHaveStatus(200); });"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -913,7 +2365,7 @@
       "description": "Corré esta carpeta después del login. Si el ping falla, el servidor o la base no están levantados.",
       "item": [
         {
-          "name": "023 · Ping – conexión a MySQL",
+          "name": "056 · Ping – conexión a MySQL",
           "request": {
             "method": "GET",
             "header": [],
@@ -943,7 +2395,7 @@
           ]
         },
         {
-          "name": "024 · Ruta inexistente → 404 en JSON",
+          "name": "057 · Ruta inexistente → 404 en JSON",
           "request": {
             "method": "GET",
             "header": [],
@@ -973,7 +2425,7 @@
           ]
         },
         {
-          "name": "025 · Cuerpo con JSON malformado → 400",
+          "name": "058 · Cuerpo con JSON malformado → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -1027,7 +2479,7 @@
       "description": "Sin parámetros obligatorios de otras entidades. Creá la localidad, probá el duplicado y el borrado.",
       "item": [
         {
-          "name": "026 · GET /api/paises",
+          "name": "059 · GET /api/paises",
           "request": {
             "method": "GET",
             "header": [],
@@ -1057,7 +2509,7 @@
           ]
         },
         {
-          "name": "027 · GET /api/provincias – filtro por país",
+          "name": "060 · GET /api/provincias – filtro por país",
           "request": {
             "method": "GET",
             "header": [],
@@ -1093,7 +2545,7 @@
           ]
         },
         {
-          "name": "028 · GET /api/provincias – filtro por nombre",
+          "name": "061 · GET /api/provincias – filtro por nombre",
           "request": {
             "method": "GET",
             "header": [],
@@ -1129,7 +2581,7 @@
           ]
         },
         {
-          "name": "029 · GET /api/provincias – filtro inválido → 400",
+          "name": "062 · GET /api/provincias – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [],
@@ -1165,7 +2617,7 @@
           ]
         },
         {
-          "name": "030 · GET /api/localidades – filtros",
+          "name": "063 · GET /api/localidades – filtros",
           "request": {
             "method": "GET",
             "header": [],
@@ -1205,7 +2657,7 @@
           ]
         },
         {
-          "name": "031 · GET /api/localidades/:id",
+          "name": "064 · GET /api/localidades/:id",
           "request": {
             "method": "GET",
             "header": [],
@@ -1236,7 +2688,7 @@
           ]
         },
         {
-          "name": "032 · GET /api/localidades/:id inexistente → 404",
+          "name": "065 · GET /api/localidades/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [],
@@ -1266,7 +2718,7 @@
           ]
         },
         {
-          "name": "033 · GET /api/localidades/:id inválido → 400",
+          "name": "066 · GET /api/localidades/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [],
@@ -1297,7 +2749,7 @@
           ]
         },
         {
-          "name": "034 · POST /api/localidades – crear OK",
+          "name": "067 · POST /api/localidades – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -1346,7 +2798,7 @@
           ]
         },
         {
-          "name": "035 · POST /api/localidades – duplicada → 409",
+          "name": "068 · POST /api/localidades – duplicada → 409",
           "request": {
             "method": "POST",
             "header": [
@@ -1394,7 +2846,7 @@
           ]
         },
         {
-          "name": "036 · POST /api/localidades – sin id_provincia → 400",
+          "name": "069 · POST /api/localidades – sin id_provincia → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -1441,7 +2893,7 @@
           ]
         },
         {
-          "name": "037 · POST /api/localidades – provincia inexistente → 400",
+          "name": "070 · POST /api/localidades – provincia inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -1489,7 +2941,7 @@
           ]
         },
         {
-          "name": "038 · DELETE /api/localidades/:id – recién creada",
+          "name": "071 · DELETE /api/localidades/:id – recién creada",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1524,7 +2976,7 @@
           ]
         },
         {
-          "name": "039 · DELETE /api/localidades/1 → 409",
+          "name": "072 · DELETE /api/localidades/1 → 409",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1560,7 +3012,7 @@
           ]
         },
         {
-          "name": "040 · DELETE /api/localidades/999999 → 404",
+          "name": "073 · DELETE /api/localidades/999999 → 404",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1601,7 +3053,7 @@
       "description": "CRUD completo + estadísticas. Al final solo se borra el proveedor creado por la colección.",
       "item": [
         {
-          "name": "041 · GET /api/proveedores",
+          "name": "074 · GET /api/proveedores",
           "request": {
             "method": "GET",
             "header": [
@@ -1635,7 +3087,7 @@
           ]
         },
         {
-          "name": "042 · GET /api/proveedores – filtros",
+          "name": "075 · GET /api/proveedores – filtros",
           "request": {
             "method": "GET",
             "header": [
@@ -1680,7 +3132,7 @@
           ]
         },
         {
-          "name": "043 · GET /api/proveedores – filtro inválido → 400",
+          "name": "076 · GET /api/proveedores – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -1720,7 +3172,7 @@
           ]
         },
         {
-          "name": "044 · GET /api/proveedores/estadisticas",
+          "name": "077 · GET /api/proveedores/estadisticas",
           "request": {
             "method": "GET",
             "header": [
@@ -1756,7 +3208,7 @@
           ]
         },
         {
-          "name": "045 · GET /api/proveedores/:id",
+          "name": "078 · GET /api/proveedores/:id",
           "request": {
             "method": "GET",
             "header": [
@@ -1791,7 +3243,7 @@
           ]
         },
         {
-          "name": "046 · GET /api/proveedores/:id inexistente → 404",
+          "name": "079 · GET /api/proveedores/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -1826,7 +3278,7 @@
           ]
         },
         {
-          "name": "047 · GET /api/proveedores/:id inválido → 400",
+          "name": "080 · GET /api/proveedores/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -1861,7 +3313,7 @@
           ]
         },
         {
-          "name": "048 · POST /api/proveedores – crear OK",
+          "name": "081 · POST /api/proveedores – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -1909,7 +3361,7 @@
           ]
         },
         {
-          "name": "049 · POST /api/proveedores – CUIT duplicado → 409",
+          "name": "082 · POST /api/proveedores – CUIT duplicado → 409",
           "request": {
             "method": "POST",
             "header": [
@@ -1956,7 +3408,7 @@
           ]
         },
         {
-          "name": "050 · POST /api/proveedores – razón social muy corta → 400",
+          "name": "083 · POST /api/proveedores – razón social muy corta → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2003,7 +3455,7 @@
           ]
         },
         {
-          "name": "051 · POST /api/proveedores – email inválido → 400",
+          "name": "084 · POST /api/proveedores – email inválido → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2050,7 +3502,7 @@
           ]
         },
         {
-          "name": "052 · POST /api/proveedores – localidad inexistente → 400",
+          "name": "085 · POST /api/proveedores – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2098,7 +3550,7 @@
           ]
         },
         {
-          "name": "053 · PUT /api/proveedores/:id – reemplazo completo",
+          "name": "086 · PUT /api/proveedores/:id – reemplazo completo",
           "request": {
             "method": "PUT",
             "header": [
@@ -2146,7 +3598,7 @@
           ]
         },
         {
-          "name": "054 · PATCH /api/proveedores/:id – parcial",
+          "name": "087 · PATCH /api/proveedores/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2194,7 +3646,7 @@
           ]
         },
         {
-          "name": "055 · PATCH /api/proveedores/:id – sin campos válidos → 400",
+          "name": "088 · PATCH /api/proveedores/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2243,7 +3695,7 @@
           ]
         },
         {
-          "name": "056 · DELETE /api/proveedores/:id – recién creado",
+          "name": "089 · DELETE /api/proveedores/:id – recién creado",
           "request": {
             "method": "DELETE",
             "header": [
@@ -2278,7 +3730,7 @@
           ]
         },
         {
-          "name": "057 · DELETE /api/proveedores/1 → 409",
+          "name": "090 · DELETE /api/proveedores/1 → 409",
           "request": {
             "method": "DELETE",
             "header": [
@@ -2314,7 +3766,7 @@
           ]
         },
         {
-          "name": "058 · DELETE /api/proveedores/999999 → 404",
+          "name": "091 · DELETE /api/proveedores/999999 → 404",
           "request": {
             "method": "DELETE",
             "header": [
@@ -2355,7 +3807,7 @@
       "description": "Los filtros combinados se aplican con AND. El precio y el stock los valida express-validator.",
       "item": [
         {
-          "name": "059 · GET /api/productos",
+          "name": "092 · GET /api/productos",
           "request": {
             "method": "GET",
             "header": [
@@ -2389,7 +3841,7 @@
           ]
         },
         {
-          "name": "060 · GET /api/productos – filtros combinados",
+          "name": "093 · GET /api/productos – filtros combinados",
           "request": {
             "method": "GET",
             "header": [
@@ -2442,7 +3894,7 @@
           ]
         },
         {
-          "name": "061 · GET /api/productos – filtro inválido → 400",
+          "name": "094 · GET /api/productos – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -2482,7 +3934,7 @@
           ]
         },
         {
-          "name": "062 · GET /api/productos/estadisticas",
+          "name": "095 · GET /api/productos/estadisticas",
           "request": {
             "method": "GET",
             "header": [
@@ -2518,7 +3970,7 @@
           ]
         },
         {
-          "name": "063 · GET /api/productos/:id",
+          "name": "096 · GET /api/productos/:id",
           "request": {
             "method": "GET",
             "header": [],
@@ -2549,7 +4001,7 @@
           ]
         },
         {
-          "name": "064 · GET /api/productos/:id inexistente → 404",
+          "name": "097 · GET /api/productos/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [],
@@ -2579,7 +4031,7 @@
           ]
         },
         {
-          "name": "065 · GET /api/productos/:id inválido → 400",
+          "name": "098 · GET /api/productos/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [],
@@ -2609,7 +4061,7 @@
           ]
         },
         {
-          "name": "066 · POST /api/productos – crear OK",
+          "name": "099 · POST /api/productos – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -2657,7 +4109,7 @@
           ]
         },
         {
-          "name": "067 · POST /api/productos – sin precio_unitario → 400",
+          "name": "100 · POST /api/productos – sin precio_unitario → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2704,7 +4156,7 @@
           ]
         },
         {
-          "name": "068 · POST /api/productos – precio negativo → 400",
+          "name": "101 · POST /api/productos – precio negativo → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2751,7 +4203,7 @@
           ]
         },
         {
-          "name": "069 · POST /api/productos – stock negativo → 400",
+          "name": "102 · POST /api/productos – stock negativo → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2798,7 +4250,7 @@
           ]
         },
         {
-          "name": "070 · POST /api/productos – proveedor inexistente → 400",
+          "name": "103 · POST /api/productos – proveedor inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -2846,7 +4298,7 @@
           ]
         },
         {
-          "name": "071 · PUT /api/productos/:id – reemplazo",
+          "name": "104 · PUT /api/productos/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
@@ -2894,7 +4346,7 @@
           ]
         },
         {
-          "name": "072 · PATCH /api/productos/:id – parcial",
+          "name": "105 · PATCH /api/productos/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2942,7 +4394,7 @@
           ]
         },
         {
-          "name": "073 · PATCH /api/productos/:id – sin campos válidos → 400",
+          "name": "106 · PATCH /api/productos/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2990,7 +4442,7 @@
           ]
         },
         {
-          "name": "074 · DELETE /api/productos/:id – recién creado",
+          "name": "107 · DELETE /api/productos/:id – recién creado",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3025,7 +4477,7 @@
           ]
         },
         {
-          "name": "075 · DELETE /api/productos/1 → 409",
+          "name": "108 · DELETE /api/productos/1 → 409",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3067,7 +4519,7 @@
       "description": "DNI es único: el caso de duplicado devuelve 409. El DELETE de un cliente con pedidos, 409.",
       "item": [
         {
-          "name": "076 · GET /api/clientes",
+          "name": "109 · GET /api/clientes",
           "request": {
             "method": "GET",
             "header": [
@@ -3101,7 +4553,7 @@
           ]
         },
         {
-          "name": "077 · GET /api/clientes – filtro por DNI exacto",
+          "name": "110 · GET /api/clientes – filtro por DNI exacto",
           "request": {
             "method": "GET",
             "header": [
@@ -3141,7 +4593,7 @@
           ]
         },
         {
-          "name": "078 · GET /api/clientes – filtros combinados",
+          "name": "111 · GET /api/clientes – filtros combinados",
           "request": {
             "method": "GET",
             "header": [
@@ -3190,7 +4642,7 @@
           ]
         },
         {
-          "name": "079 · GET /api/clientes – filtro inválido → 400",
+          "name": "112 · GET /api/clientes – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -3230,7 +4682,7 @@
           ]
         },
         {
-          "name": "080 · GET /api/clientes/estadisticas",
+          "name": "113 · GET /api/clientes/estadisticas",
           "request": {
             "method": "GET",
             "header": [
@@ -3266,7 +4718,7 @@
           ]
         },
         {
-          "name": "081 · GET /api/clientes/:id",
+          "name": "114 · GET /api/clientes/:id",
           "request": {
             "method": "GET",
             "header": [
@@ -3301,7 +4753,7 @@
           ]
         },
         {
-          "name": "082 · GET /api/clientes/:id inexistente → 404",
+          "name": "115 · GET /api/clientes/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -3336,7 +4788,7 @@
           ]
         },
         {
-          "name": "083 · GET /api/clientes/:id inválido → 400",
+          "name": "116 · GET /api/clientes/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -3371,7 +4823,7 @@
           ]
         },
         {
-          "name": "084 · POST /api/clientes – crear OK",
+          "name": "117 · POST /api/clientes – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -3419,7 +4871,7 @@
           ]
         },
         {
-          "name": "085 · POST /api/clientes – DNI duplicado → 409",
+          "name": "118 · POST /api/clientes – DNI duplicado → 409",
           "request": {
             "method": "POST",
             "header": [
@@ -3466,7 +4918,7 @@
           ]
         },
         {
-          "name": "086 · POST /api/clientes – faltan campos obligatorios → 400",
+          "name": "119 · POST /api/clientes – faltan campos obligatorios → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -3513,7 +4965,7 @@
           ]
         },
         {
-          "name": "087 · POST /api/clientes – DNI con letras → 400",
+          "name": "120 · POST /api/clientes – DNI con letras → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -3560,7 +5012,7 @@
           ]
         },
         {
-          "name": "088 · POST /api/clientes – localidad inexistente → 400",
+          "name": "121 · POST /api/clientes – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -3607,7 +5059,7 @@
           ]
         },
         {
-          "name": "089 · POST /api/clientes – tipo de documento inexistente → 400",
+          "name": "122 · POST /api/clientes – tipo de documento inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -3654,7 +5106,7 @@
           ]
         },
         {
-          "name": "090 · PUT /api/clientes/:id – reemplazo",
+          "name": "123 · PUT /api/clientes/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
@@ -3702,7 +5154,7 @@
           ]
         },
         {
-          "name": "091 · PATCH /api/clientes/:id – parcial",
+          "name": "124 · PATCH /api/clientes/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
@@ -3750,7 +5202,7 @@
           ]
         },
         {
-          "name": "092 · PATCH /api/clientes/:id – sin campos válidos → 400",
+          "name": "125 · PATCH /api/clientes/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -3798,7 +5250,7 @@
           ]
         },
         {
-          "name": "093 · PATCH /api/clientes/:id – DNI corto → 400",
+          "name": "126 · PATCH /api/clientes/:id – DNI corto → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -3846,7 +5298,7 @@
           ]
         },
         {
-          "name": "094 · DELETE /api/clientes/:id – recién creado",
+          "name": "127 · DELETE /api/clientes/:id – recién creado",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3881,7 +5333,7 @@
           ]
         },
         {
-          "name": "095 · DELETE /api/clientes/1 → 409",
+          "name": "128 · DELETE /api/clientes/1 → 409",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3923,7 +5375,7 @@
       "description": "El DELETE no borra: pone activo=false. Por eso el GET posterior devuelve 404 y PUT /:id/reactivar lo devuelve a 200.",
       "item": [
         {
-          "name": "096 · GET /api/empleados",
+          "name": "129 · GET /api/empleados",
           "request": {
             "method": "GET",
             "header": [
@@ -3958,7 +5410,7 @@
           ]
         },
         {
-          "name": "097 · GET /api/empleados – filtros",
+          "name": "130 · GET /api/empleados – filtros",
           "request": {
             "method": "GET",
             "header": [
@@ -4003,7 +5455,7 @@
           ]
         },
         {
-          "name": "098 · GET /api/empleados – filtro inválido → 400",
+          "name": "131 · GET /api/empleados – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -4043,7 +5495,7 @@
           ]
         },
         {
-          "name": "099 · GET /api/empleados/estadisticas",
+          "name": "132 · GET /api/empleados/estadisticas",
           "request": {
             "method": "GET",
             "header": [
@@ -4079,7 +5531,7 @@
           ]
         },
         {
-          "name": "100 · GET /api/empleados/:id",
+          "name": "133 · GET /api/empleados/:id",
           "request": {
             "method": "GET",
             "header": [
@@ -4114,7 +5566,7 @@
           ]
         },
         {
-          "name": "101 · GET /api/empleados/:id inexistente → 404",
+          "name": "134 · GET /api/empleados/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -4149,7 +5601,7 @@
           ]
         },
         {
-          "name": "102 · GET /api/empleados/:id inválido → 400",
+          "name": "135 · GET /api/empleados/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -4184,7 +5636,7 @@
           ]
         },
         {
-          "name": "103 · POST /api/empleados – crear OK",
+          "name": "136 · POST /api/empleados – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -4232,7 +5684,7 @@
           ]
         },
         {
-          "name": "104 · POST /api/empleados – sin apellido → 400",
+          "name": "137 · POST /api/empleados – sin apellido → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -4279,7 +5731,7 @@
           ]
         },
         {
-          "name": "105 · POST /api/empleados – fecha en mal formato → 400",
+          "name": "138 · POST /api/empleados – fecha en mal formato → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -4327,7 +5779,7 @@
           ]
         },
         {
-          "name": "106 · POST /api/empleados – localidad inexistente → 400",
+          "name": "139 · POST /api/empleados – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -4374,7 +5826,7 @@
           ]
         },
         {
-          "name": "107 · PUT /api/empleados/:id – reemplazo",
+          "name": "140 · PUT /api/empleados/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
@@ -4422,7 +5874,7 @@
           ]
         },
         {
-          "name": "108 · PATCH /api/empleados/:id – parcial",
+          "name": "141 · PATCH /api/empleados/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
@@ -4470,7 +5922,7 @@
           ]
         },
         {
-          "name": "109 · PATCH /api/empleados/:id – sin campos válidos → 400",
+          "name": "142 · PATCH /api/empleados/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -4518,7 +5970,7 @@
           ]
         },
         {
-          "name": "110 · DELETE /api/empleados/:id – baja lógica",
+          "name": "143 · DELETE /api/empleados/:id – baja lógica",
           "request": {
             "method": "DELETE",
             "header": [
@@ -4554,7 +6006,7 @@
           ]
         },
         {
-          "name": "111 · GET /api/empleados/:id – dado de baja → 404",
+          "name": "144 · GET /api/empleados/:id – dado de baja → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -4590,7 +6042,7 @@
           ]
         },
         {
-          "name": "112 · PUT /api/empleados/:id/reactivar",
+          "name": "145 · PUT /api/empleados/:id/reactivar",
           "request": {
             "method": "PUT",
             "header": [
@@ -4626,7 +6078,7 @@
           ]
         },
         {
-          "name": "113 · GET /api/empleados/:id – reactivado → 200",
+          "name": "146 · GET /api/empleados/:id – reactivado → 200",
           "request": {
             "method": "GET",
             "header": [
@@ -4661,7 +6113,7 @@
           ]
         },
         {
-          "name": "114 · PUT /api/empleados/999999/reactivar → 404",
+          "name": "147 · PUT /api/empleados/999999/reactivar → 404",
           "request": {
             "method": "PUT",
             "header": [
@@ -4697,7 +6149,7 @@
           ]
         },
         {
-          "name": "115 · PUT /api/empleados/abc/reactivar → 400",
+          "name": "148 · PUT /api/empleados/abc/reactivar → 400",
           "request": {
             "method": "PUT",
             "header": [
@@ -4739,7 +6191,7 @@
       "description": "Además del CRUD, tiene las rutas anidadas de cobertura: GET/POST/DELETE .../:id/localidades.",
       "item": [
         {
-          "name": "116 · GET /api/companias",
+          "name": "149 · GET /api/companias",
           "request": {
             "method": "GET",
             "header": [
@@ -4774,7 +6226,7 @@
           ]
         },
         {
-          "name": "117 · GET /api/companias – filtro por nombre",
+          "name": "150 · GET /api/companias – filtro por nombre",
           "request": {
             "method": "GET",
             "header": [
@@ -4814,7 +6266,7 @@
           ]
         },
         {
-          "name": "118 · GET /api/companias/estadisticas",
+          "name": "151 · GET /api/companias/estadisticas",
           "request": {
             "method": "GET",
             "header": [
@@ -4850,7 +6302,7 @@
           ]
         },
         {
-          "name": "119 · GET /api/companias/:id/localidades",
+          "name": "152 · GET /api/companias/:id/localidades",
           "request": {
             "method": "GET",
             "header": [
@@ -4887,7 +6339,7 @@
           ]
         },
         {
-          "name": "120 · GET /api/companias/999999/localidades → 404",
+          "name": "153 · GET /api/companias/999999/localidades → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -4923,7 +6375,7 @@
           ]
         },
         {
-          "name": "121 · GET /api/companias/abc/localidades → 400",
+          "name": "154 · GET /api/companias/abc/localidades → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -4959,7 +6411,7 @@
           ]
         },
         {
-          "name": "122 · POST /api/companias – crear OK",
+          "name": "155 · POST /api/companias – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -5007,7 +6459,7 @@
           ]
         },
         {
-          "name": "123 · POST /api/companias – sin nombre → 400",
+          "name": "156 · POST /api/companias – sin nombre → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -5054,7 +6506,7 @@
           ]
         },
         {
-          "name": "124 · PUT /api/companias/:id – reemplazo",
+          "name": "157 · PUT /api/companias/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
@@ -5102,7 +6554,7 @@
           ]
         },
         {
-          "name": "125 · PATCH /api/companias/:id – parcial",
+          "name": "158 · PATCH /api/companias/:id – parcial",
           "request": {
             "method": "PATCH",
             "header": [
@@ -5150,7 +6602,7 @@
           ]
         },
         {
-          "name": "126 · PATCH /api/companias/:id – sin campos válidos → 400",
+          "name": "159 · PATCH /api/companias/:id – sin campos válidos → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -5198,7 +6650,7 @@
           ]
         },
         {
-          "name": "127 · POST /api/companias/:id/localidades – agregar cobertura",
+          "name": "160 · POST /api/companias/:id/localidades – agregar cobertura",
           "request": {
             "method": "POST",
             "header": [
@@ -5248,7 +6700,7 @@
           ]
         },
         {
-          "name": "128 · POST .../localidades – repetida → 409",
+          "name": "161 · POST .../localidades – repetida → 409",
           "request": {
             "method": "POST",
             "header": [
@@ -5298,7 +6750,7 @@
           ]
         },
         {
-          "name": "129 · POST .../localidades – sin id_localidad → 400",
+          "name": "162 · POST .../localidades – sin id_localidad → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -5347,7 +6799,7 @@
           ]
         },
         {
-          "name": "130 · POST .../localidades – localidad inexistente → 400",
+          "name": "163 · POST .../localidades – localidad inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -5396,7 +6848,7 @@
           ]
         },
         {
-          "name": "131 · POST .../localidades – costo de envío negativo → 400",
+          "name": "164 · POST .../localidades – costo de envío negativo → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -5445,7 +6897,7 @@
           ]
         },
         {
-          "name": "132 · GET .../localidades – cobertura cargada",
+          "name": "165 · GET .../localidades – cobertura cargada",
           "request": {
             "method": "GET",
             "header": [
@@ -5481,7 +6933,7 @@
           ]
         },
         {
-          "name": "133 · DELETE .../localidades/:idLocalidad – quitar cobertura",
+          "name": "166 · DELETE .../localidades/:idLocalidad – quitar cobertura",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5518,7 +6970,7 @@
           ]
         },
         {
-          "name": "134 · DELETE .../localidades/:idLocalidad – ya borrada → 404",
+          "name": "167 · DELETE .../localidades/:idLocalidad – ya borrada → 404",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5555,7 +7007,7 @@
           ]
         },
         {
-          "name": "135 · DELETE .../localidades/:idLocalidad inválido → 400",
+          "name": "168 · DELETE .../localidades/:idLocalidad inválido → 400",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5592,7 +7044,7 @@
           ]
         },
         {
-          "name": "136 · DELETE /api/companias/:id – recién creada",
+          "name": "169 · DELETE /api/companias/:id – recién creada",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5627,7 +7079,7 @@
           ]
         },
         {
-          "name": "137 · DELETE /api/companias/1 → 409",
+          "name": "170 · DELETE /api/companias/1 → 409",
           "request": {
             "method": "DELETE",
             "header": [
@@ -5669,7 +7121,7 @@
       "description": "El total lo recalcula el servidor: aunque mandes total, se guarda 0 hasta que agregues detalles. Si no mandás dirección de envío, se congela la del cliente (patrón instantánea).",
       "item": [
         {
-          "name": "138 · GET /api/pedidos",
+          "name": "171 · GET /api/pedidos",
           "request": {
             "method": "GET",
             "header": [
@@ -5703,7 +7155,7 @@
           ]
         },
         {
-          "name": "139 · GET /api/pedidos – filtro por cliente",
+          "name": "172 · GET /api/pedidos – filtro por cliente",
           "request": {
             "method": "GET",
             "header": [
@@ -5744,7 +7196,7 @@
           ]
         },
         {
-          "name": "140 · GET /api/pedidos – filtro por empleado",
+          "name": "173 · GET /api/pedidos – filtro por empleado",
           "request": {
             "method": "GET",
             "header": [
@@ -5784,7 +7236,7 @@
           ]
         },
         {
-          "name": "141 · GET /api/pedidos – filtro por estado",
+          "name": "174 · GET /api/pedidos – filtro por estado",
           "request": {
             "method": "GET",
             "header": [
@@ -5825,7 +7277,7 @@
           ]
         },
         {
-          "name": "142 · GET /api/pedidos – filtro por rango de fechas",
+          "name": "175 · GET /api/pedidos – filtro por rango de fechas",
           "request": {
             "method": "GET",
             "header": [
@@ -5870,7 +7322,7 @@
           ]
         },
         {
-          "name": "143 · GET /api/pedidos – filtro por localidad de envío",
+          "name": "176 · GET /api/pedidos – filtro por localidad de envío",
           "request": {
             "method": "GET",
             "header": [
@@ -5910,7 +7362,7 @@
           ]
         },
         {
-          "name": "144 · GET /api/pedidos – estado inválido → 400",
+          "name": "177 · GET /api/pedidos – estado inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -5950,7 +7402,7 @@
           ]
         },
         {
-          "name": "145 · GET /api/pedidos – fecha inválida → 400",
+          "name": "178 · GET /api/pedidos – fecha inválida → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -5990,7 +7442,7 @@
           ]
         },
         {
-          "name": "146 · GET /api/pedidos/estadisticas",
+          "name": "179 · GET /api/pedidos/estadisticas",
           "request": {
             "method": "GET",
             "header": [
@@ -6026,7 +7478,7 @@
           ]
         },
         {
-          "name": "147 · GET /api/pedidos/totales-por-cliente",
+          "name": "180 · GET /api/pedidos/totales-por-cliente",
           "request": {
             "method": "GET",
             "header": [
@@ -6062,7 +7514,7 @@
           ]
         },
         {
-          "name": "148 · GET /api/pedidos/:id",
+          "name": "181 · GET /api/pedidos/:id",
           "request": {
             "method": "GET",
             "header": [
@@ -6098,7 +7550,7 @@
           ]
         },
         {
-          "name": "149 · GET /api/pedidos/:id inexistente → 404",
+          "name": "182 · GET /api/pedidos/:id inexistente → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -6133,7 +7585,7 @@
           ]
         },
         {
-          "name": "150 · GET /api/pedidos/:id inválido → 400",
+          "name": "183 · GET /api/pedidos/:id inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -6168,7 +7620,7 @@
           ]
         },
         {
-          "name": "151 · POST /api/pedidos – crear OK",
+          "name": "184 · POST /api/pedidos – crear OK",
           "request": {
             "method": "POST",
             "header": [
@@ -6217,7 +7669,7 @@
           ]
         },
         {
-          "name": "152 · GET /api/pedidos/:id – total en 0 e instantánea de dirección",
+          "name": "185 · GET /api/pedidos/:id – total en 0 e instantánea de dirección",
           "request": {
             "method": "GET",
             "header": [
@@ -6254,7 +7706,7 @@
           ]
         },
         {
-          "name": "153 · POST /api/pedidos – sin id_empleado → 400",
+          "name": "186 · POST /api/pedidos – sin id_empleado → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -6301,7 +7753,7 @@
           ]
         },
         {
-          "name": "154 · POST /api/pedidos – cliente inexistente → 400",
+          "name": "187 · POST /api/pedidos – cliente inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -6349,7 +7801,7 @@
           ]
         },
         {
-          "name": "155 · POST /api/pedidos – estado fuera del catálogo → 400",
+          "name": "188 · POST /api/pedidos – estado fuera del catálogo → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -6396,7 +7848,7 @@
           ]
         },
         {
-          "name": "156 · POST /api/pedidos – moneda que no es de 3 letras → 400",
+          "name": "189 · POST /api/pedidos – moneda que no es de 3 letras → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -6443,7 +7895,7 @@
           ]
         },
         {
-          "name": "157 · POST /api/pedidos – tipo_cambio en cero → 400",
+          "name": "190 · POST /api/pedidos – tipo_cambio en cero → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -6490,7 +7942,7 @@
           ]
         },
         {
-          "name": "158 · POST /api/pedidos – id_estado inexistente → 400",
+          "name": "191 · POST /api/pedidos – id_estado inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -6537,7 +7989,7 @@
           ]
         },
         {
-          "name": "159 · PUT /api/pedidos/:id – reemplazo",
+          "name": "192 · PUT /api/pedidos/:id – reemplazo",
           "request": {
             "method": "PUT",
             "header": [
@@ -6585,7 +8037,7 @@
           ]
         },
         {
-          "name": "160 · PATCH /api/pedidos/:id – cambiar estado",
+          "name": "193 · PATCH /api/pedidos/:id – cambiar estado",
           "request": {
             "method": "PATCH",
             "header": [
@@ -6633,7 +8085,7 @@
           ]
         },
         {
-          "name": "161 · PATCH /api/pedidos/:id – solo total (lo ignora el servidor) → 400",
+          "name": "194 · PATCH /api/pedidos/:id – solo total (lo ignora el servidor) → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -6682,7 +8134,7 @@
           ]
         },
         {
-          "name": "162 · DELETE /api/pedidos/:id – recién creado",
+          "name": "195 · DELETE /api/pedidos/:id – recién creado",
           "request": {
             "method": "DELETE",
             "header": [
@@ -6718,7 +8170,7 @@
           ]
         },
         {
-          "name": "163 · GET /api/pedidos/:id – borrado → 404",
+          "name": "196 · GET /api/pedidos/:id – borrado → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -6759,7 +8211,7 @@
       "description": "Un detalle se identifica por la pareja (id_pedido, id_producto): /api/detalles/1/3. Ni el precio_unitario de venta ni el subtotal se mandan en el POST: los calcula el servidor y al mismo tiempo recalcula el total del pedido. Esta carpeta crea su propio producto y pedido y los borra al final.",
       "item": [
         {
-          "name": "164 · GET /api/detalles",
+          "name": "197 · GET /api/detalles",
           "request": {
             "method": "GET",
             "header": [
@@ -6794,7 +8246,7 @@
           ]
         },
         {
-          "name": "165 · GET /api/detalles – filtro por producto",
+          "name": "198 · GET /api/detalles – filtro por producto",
           "request": {
             "method": "GET",
             "header": [
@@ -6834,7 +8286,7 @@
           ]
         },
         {
-          "name": "166 · GET /api/detalles – filtro inválido → 400",
+          "name": "199 · GET /api/detalles – filtro inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -6874,7 +8326,7 @@
           ]
         },
         {
-          "name": "167 · GET /api/detalles/pedido/:id_pedido",
+          "name": "200 · GET /api/detalles/pedido/:id_pedido",
           "request": {
             "method": "GET",
             "header": [
@@ -6910,7 +8362,7 @@
           ]
         },
         {
-          "name": "168 · GET /api/detalles/pedido/:id_pedido – con filtro de producto",
+          "name": "201 · GET /api/detalles/pedido/:id_pedido – con filtro de producto",
           "request": {
             "method": "GET",
             "header": [
@@ -6953,7 +8405,7 @@
           ]
         },
         {
-          "name": "169 · GET /api/detalles/pedido/:id_pedido inválido → 400",
+          "name": "202 · GET /api/detalles/pedido/:id_pedido inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -6989,7 +8441,7 @@
           ]
         },
         {
-          "name": "170 · GET /api/detalles/mas-vendidos",
+          "name": "203 · GET /api/detalles/mas-vendidos",
           "request": {
             "method": "GET",
             "header": [
@@ -7025,7 +8477,7 @@
           ]
         },
         {
-          "name": "171 · GET /api/detalles/:id_pedido/:id_producto",
+          "name": "204 · GET /api/detalles/:id_pedido/:id_producto",
           "request": {
             "method": "GET",
             "header": [
@@ -7062,7 +8514,7 @@
           ]
         },
         {
-          "name": "172 · GET /api/detalles/:id_pedido/:id_producto inexistente → 404",
+          "name": "205 · GET /api/detalles/:id_pedido/:id_producto inexistente → 404",
           "request": {
             "method": "GET",
             "header": [
@@ -7098,7 +8550,7 @@
           ]
         },
         {
-          "name": "173 · GET /api/detalles/:id_pedido/:id_producto inválido → 400",
+          "name": "206 · GET /api/detalles/:id_pedido/:id_producto inválido → 400",
           "request": {
             "method": "GET",
             "header": [
@@ -7134,7 +8586,7 @@
           ]
         },
         {
-          "name": "174 · SETUP – crear producto",
+          "name": "207 · SETUP – crear producto",
           "request": {
             "method": "POST",
             "header": [
@@ -7183,7 +8635,7 @@
           ]
         },
         {
-          "name": "175 · SETUP – crear pedido",
+          "name": "208 · SETUP – crear pedido",
           "request": {
             "method": "POST",
             "header": [
@@ -7231,7 +8683,7 @@
           ]
         },
         {
-          "name": "176 · POST /api/detalles – agregar producto al pedido",
+          "name": "209 · POST /api/detalles – agregar producto al pedido",
           "request": {
             "method": "POST",
             "header": [
@@ -7279,7 +8731,7 @@
           ]
         },
         {
-          "name": "177 · POST /api/detalles – repetido → 409",
+          "name": "210 · POST /api/detalles – repetido → 409",
           "request": {
             "method": "POST",
             "header": [
@@ -7327,7 +8779,7 @@
           ]
         },
         {
-          "name": "178 · POST /api/detalles – cantidad en cero → 400",
+          "name": "211 · POST /api/detalles – cantidad en cero → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -7374,7 +8826,7 @@
           ]
         },
         {
-          "name": "179 · POST /api/detalles – producto inexistente → 404",
+          "name": "212 · POST /api/detalles – producto inexistente → 404",
           "request": {
             "method": "POST",
             "header": [
@@ -7421,7 +8873,7 @@
           ]
         },
         {
-          "name": "180 · POST /api/detalles – pedido inexistente → 400",
+          "name": "213 · POST /api/detalles – pedido inexistente → 400",
           "request": {
             "method": "POST",
             "header": [
@@ -7468,7 +8920,7 @@
           ]
         },
         {
-          "name": "181 · GET /api/detalles/pedido/:id – el que acabamos de crear",
+          "name": "214 · GET /api/detalles/pedido/:id – el que acabamos de crear",
           "request": {
             "method": "GET",
             "header": [
@@ -7504,7 +8956,7 @@
           ]
         },
         {
-          "name": "182 · GET /api/pedidos/:id – total recalculado",
+          "name": "215 · GET /api/pedidos/:id – total recalculado",
           "request": {
             "method": "GET",
             "header": [
@@ -7540,7 +8992,7 @@
           ]
         },
         {
-          "name": "183 · PUT /api/detalles/:id_pedido/:id_producto – reemplazar",
+          "name": "216 · PUT /api/detalles/:id_pedido/:id_producto – reemplazar",
           "request": {
             "method": "PUT",
             "header": [
@@ -7590,7 +9042,7 @@
           ]
         },
         {
-          "name": "184 · GET /api/pedidos/:id – total tras el PUT",
+          "name": "217 · GET /api/pedidos/:id – total tras el PUT",
           "request": {
             "method": "GET",
             "header": [
@@ -7625,7 +9077,7 @@
           ]
         },
         {
-          "name": "185 · PUT /api/detalles – sin campos obligatorios → 400",
+          "name": "218 · PUT /api/detalles – sin campos obligatorios → 400",
           "request": {
             "method": "PUT",
             "header": [
@@ -7674,7 +9126,7 @@
           ]
         },
         {
-          "name": "186 · PATCH /api/detalles/:id_pedido/:id_producto – parcial",
+          "name": "219 · PATCH /api/detalles/:id_pedido/:id_producto – parcial",
           "request": {
             "method": "PATCH",
             "header": [
@@ -7723,7 +9175,7 @@
           ]
         },
         {
-          "name": "187 · GET /api/pedidos/:id – total tras el PATCH",
+          "name": "220 · GET /api/pedidos/:id – total tras el PATCH",
           "request": {
             "method": "GET",
             "header": [
@@ -7758,7 +9210,7 @@
           ]
         },
         {
-          "name": "188 · PATCH /api/detalles – el subtotal no se manda → 400",
+          "name": "221 · PATCH /api/detalles – el subtotal no se manda → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -7808,7 +9260,7 @@
           ]
         },
         {
-          "name": "189 · PATCH /api/detalles – precio negativo → 400",
+          "name": "222 · PATCH /api/detalles – precio negativo → 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -7857,7 +9309,7 @@
           ]
         },
         {
-          "name": "190 · DELETE /api/detalles/:id_pedido/:id_producto",
+          "name": "223 · DELETE /api/detalles/:id_pedido/:id_producto",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7893,7 +9345,7 @@
           ]
         },
         {
-          "name": "191 · DELETE /api/detalles/:id_pedido/:id_producto – ya borrado → 404",
+          "name": "224 · DELETE /api/detalles/:id_pedido/:id_producto – ya borrado → 404",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7929,7 +9381,7 @@
           ]
         },
         {
-          "name": "192 · GET /api/pedidos/:id – total en cero sin detalles",
+          "name": "225 · GET /api/pedidos/:id – total en cero sin detalles",
           "request": {
             "method": "GET",
             "header": [
@@ -7964,7 +9416,7 @@
           ]
         },
         {
-          "name": "193 · TEARDOWN – borrar el pedido",
+          "name": "226 · TEARDOWN – borrar el pedido",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7999,7 +9451,7 @@
           ]
         },
         {
-          "name": "194 · TEARDOWN – borrar el producto",
+          "name": "227 · TEARDOWN – borrar el producto",
           "request": {
             "method": "DELETE",
             "header": [
@@ -8041,7 +9493,7 @@
       "description": "Endpoints de solo lectura con SQL crudo ($queryRaw). No reciben parámetros.",
       "item": [
         {
-          "name": "195 · GET /api/informe – informe general",
+          "name": "228 · GET /api/informe – informe general",
           "request": {
             "method": "GET",
             "header": [
@@ -8076,7 +9528,7 @@
           ]
         },
         {
-          "name": "196 · GET /api/informe/localidades – informe territorial",
+          "name": "229 · GET /api/informe/localidades – informe territorial",
           "request": {
             "method": "GET",
             "header": [

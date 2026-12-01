@@ -12,6 +12,9 @@ const errorIs = (msg) => `pm.test("Devuelve el error esperado", function () { pm
 const mensajeEs = (msg) => `pm.test("Devuelve el mensaje de éxito", function () { pm.expect(pm.response.json().mensaje).to.eql(${JSON.stringify(msg)}); });`;
 const errorMsg = () => `pm.test("Devuelve un mensaje de error", function () { pm.expect(pm.response.json().error).to.be.a("string"); });`;
 const conDetalles = () => `pm.test("Detalla los campos inválidos", function () { pm.expect(pm.response.json().detalles).to.be.an("array").that.is.not.empty; });`;
+
+// Error de validación: el mensaje del campo vive en `detalles`, no en `error`
+const detalleEs = (campo, msg) => `pm.test("Detalla el campo ${campo}", function () { const d = pm.response.json().detalles.find(x => x.campo === ${JSON.stringify(campo)}); pm.expect(d, "no llegó el detalle de ${campo}").to.exist; pm.expect(d.mensaje).to.eql(${JSON.stringify(msg)}); });`;
 const esLista = (msg = 'Devuelve una lista') => `pm.test(${JSON.stringify(msg)}, function () { pm.expect(pm.response.json()).to.be.an("array"); });`;
 const esObjeto = (msg = 'Devuelve un objeto') => `pm.test(${JSON.stringify(msg)}, function () { pm.expect(pm.response.json()).to.be.an("object"); });`;
 const devuelveId = (campo) => `pm.test("Devuelve el id creado", function () { pm.expect(pm.response.json().${campo}).to.be.a("number"); });`;
@@ -126,7 +129,13 @@ const auth = folder(
                 'pm.test("El rol es admin", function () { pm.expect(pm.response.json().usuario.rol).to.eql("admin"); });',
                 'pm.test("No devuelve el hash de la contraseña", function () { pm.expect(pm.response.json().usuario).to.not.have.property("password"); });'
             ],
-            save: ['pm.collectionVariables.set("token", pm.response.json().token);']
+            save: [
+                'pm.collectionVariables.set("token", pm.response.json().token);',
+                // Sufijo único por corrida: así el POST /api/usuarios de más
+                // abajo siempre crea algo nuevo y se puede re-correr sin que
+                // el username choque con el de la pasada anterior (409).
+                'pm.collectionVariables.set("sufijo_prueba", String(Date.now()));'
+            ]
         }),
         R('Login operador → guarda {{token_operador}}', 'POST', '{{baseUrl}}/api/auth/login', {
             desc: 'Sirve para probar el 403: este token es VÁLIDO pero su rol no alcanza en las rutas admin.',
@@ -269,6 +278,198 @@ const auth = folder(
             body: { username: 'vendedor1', password: 'operador123' },
             tests: [status(200), 'pm.test("Vuelve a autenticar", function () { pm.expect(pm.response.json().token).to.be.a("string").that.include("."); });'],
             save: ['pm.collectionVariables.set("token_operador", pm.response.json().token);']
+        }),
+
+        // ------------------------------------------- alta de usuarios --
+        // `{{sufijo_prueba}}` lo generó el login del principio: deja un
+        // username distinto en cada corrida para poder re-correr la colección.
+        R('POST /api/usuarios – crear admin', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'Alta con rol explícito. Solo admin puede llegar acá.',
+            body: { username: 'test_admin_{{sufijo_prueba}}', password: 'Admin12345', email: 'test.admin@distribuidora.com', rol: 'admin' },
+            tests: [status(201), devuelveId('id_usuario')],
+            save: [guardaId('id_usuario_admin_prueba', 'id_usuario')]
+        }),
+        R('GET /api/usuarios/:id – el recién creado', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Detalle sin el hash y con el rol que pedimos.',
+            tests: [
+                status(200),
+                'pm.test("Quedó con rol admin", function () { pm.expect(pm.response.json().rol).to.eql("admin"); });',
+                'pm.test("Está activo", function () { pm.expect(pm.response.json().activo).to.be.true; });',
+                'pm.test("No expone el hash", function () { pm.expect(pm.response.json()).to.not.have.property("password"); });'
+            ]
+        }),
+        R('Login con el nuevo admin recién creado', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'La contraseña se guardó hasheada y sirve para autenticar.',
+            body: { username: 'test_admin_{{sufijo_prueba}}', password: 'Admin12345' },
+            tests: [
+                status(200),
+                'pm.test("Su rol es admin", function () { pm.expect(pm.response.json().usuario.rol).to.eql("admin"); });'
+            ]
+        }),
+        R('POST /api/usuarios – sin rol queda operador', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'Si el cliente no manda rol, aplica el default del esquema: lo decide el servidor, no el request.',
+            body: { username: 'test_sinrol_{{sufijo_prueba}}', password: 'Prueba12345' },
+            tests: [status(201), devuelveId('id_usuario')],
+            save: [guardaId('id_usuario_sinrol_prueba', 'id_usuario')]
+        }),
+        R('GET del usuario sin rol → operador', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_sinrol_prueba}}', {
+            tests: [
+                status(200),
+                'pm.test("Quedó con el rol por defecto", function () { pm.expect(pm.response.json().rol).to.eql("operador"); });'
+            ]
+        }),
+        R('POST /api/usuarios – username duplicado → 409', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'UNIQUE en username → P2002 → 409 (mismo manejo que DNI y CUIT).',
+            body: { username: 'cgimenez', password: 'Cualquiera1234', rol: 'admin' },
+            tests: [status(409), errorIs('Ya existe un registro con ese valor (dato duplicado).')]
+        }),
+        R('POST /api/usuarios con contraseña corta → 400', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'La validación corta antes de bcrypt: mínimo 8 caracteres.',
+            body: { username: 'test_corto_{{sufijo_prueba}}', password: '123', rol: 'admin' },
+            tests: [status(400), conDetalles()]
+        }),
+        R('POST /api/usuarios con rol fuera del catálogo → 400', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'La validación y el ENUM de la BD comparten el mismo catálogo.',
+            body: { username: 'test_rol_{{sufijo_prueba}}', password: 'Prueba12345', rol: 'superusuario' },
+            tests: [status(400), conDetalles()]
+        }),
+        R('POST /api/usuarios con id_empleado inexistente → 400', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'La validación custom consulta la tabla empleados antes de tocar la BD.',
+            body: { username: 'test_emp_{{sufijo_prueba}}', password: 'Prueba12345', id_empleado: 999999 },
+            tests: [status(400), conDetalles()]
+        }),
+        R('Operador intenta crear usuario → 403', 'POST', '{{baseUrl}}/api/usuarios', {
+            desc: 'La administración de cuentas es solo admin.',
+            conToken: 'token_operador',
+            body: { username: 'test_403_{{sufijo_prueba}}', password: 'Prueba12345', rol: 'admin' },
+            tests: [status(403), errorIs('No tenés permiso para realizar esta operación.')]
+        }),
+
+        // ------------------------------------ modificación de usuarios --
+        // Se usa el admin de prueba creado arriba como sujeto.
+        R('PATCH /api/usuarios/:id – solo el email', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Modificación parcial: solo toca lo que llega, el resto queda igual.',
+            body: { email: 'despues@distribuidora.com' },
+            tests: [status(200), mensajeEs('Usuario actualizado parcialmente')]
+        }),
+        R('PATCH – el username no se tocó', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            tests: [
+                status(200),
+                'pm.test("El username siguió igual", function () { pm.expect(pm.response.json().username).to.eql("test_admin_" + pm.collectionVariables.get("sufijo_prueba")); });',
+                'pm.test("El email sí cambió", function () { pm.expect(pm.response.json().email).to.eql("despues@distribuidora.com"); });'
+            ]
+        }),
+        R('PATCH sin campos válidos → 400', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'matchedData deja el body vacío -> no hay nada que modificar.',
+            body: { campo_inexistente: 'x' },
+            tests: [status(400), errorIs('Debe enviar al menos un campo válido a modificar.')]
+        }),
+        R('PATCH con "rol" en el body → lo ignora', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Segunda prueba de anti-escalada, ahora por PATCH. El esquema no incluye rol.',
+            body: { email: 'otro@distribuidora.com', rol: 'operador' },
+            tests: [status(200), mensajeEs('Usuario actualizado parcialmente')]
+        }),
+        R('…el rol no cambió', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            tests: [
+                status(200),
+                'pm.test("Sigue siendo admin", function () { pm.expect(pm.response.json().rol).to.eql("admin"); });',
+                'pm.test("El email del PATCH anterior sí se aplicó", function () { pm.expect(pm.response.json().email).to.eql("otro@distribuidora.com"); });'
+            ]
+        }),
+
+        // --------------------------------------- cambio de username --
+        // El username es la clave de login, así que un cambio tiene efecto
+        // inmediato sobre quién puede autenticarse: por eso se verifica de
+        // los dos lados (el nombre viejo deja de servir, el nuevo sirve).
+        R('PATCH /api/usuarios/:id – cambiar el username', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'El username es único y es lo que se usa para loguearse.',
+            body: { username: 'renombrado_{{sufijo_prueba}}' },
+            tests: [status(200), mensajeEs('Usuario actualizado parcialmente')]
+        }),
+        R('…quedó con el username nuevo', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            tests: [
+                status(200),
+                'pm.test("El username cambió", function () { pm.expect(pm.response.json().username).to.eql("renombrado_" + pm.collectionVariables.get("sufijo_prueba")); });'
+            ]
+        }),
+        R('Login con el username VIEJO → 401', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'El nombre anterior deja de existir: la contraseña no lo rescatan.',
+            body: { username: 'test_admin_{{sufijo_prueba}}', password: 'Admin12345' },
+            tests: [status(401), errorIs('Credenciales inválidas.')]
+        }),
+        R('Login con el username NUEVO → 200', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'La cuenta sigue siendo la misma: misma contraseña, mismo rol, otro nombre.',
+            body: { username: 'renombrado_{{sufijo_prueba}}', password: 'Admin12345' },
+            tests: [
+                status(200),
+                'pm.test("Conserva el rol admin", function () { pm.expect(pm.response.json().usuario.rol).to.eql("admin"); });'
+            ]
+        }),
+        R('PATCH con username ya usado → 409', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'El UNIQUE de username aplica igual que en el alta.',
+            body: { username: 'vendedor1' },
+            tests: [status(409), errorIs('Ya existe un registro con ese valor (dato duplicado).')]
+        }),
+        R('PATCH con username de 2 caracteres → 400', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Regresión: el mínimo del PATCH tiene que ser el mismo que el del login (3), si no se podría crear una cuenta que ya no puede autenticarse.',
+            body: { username: 'ab' },
+            tests: [status(400), conDetalles(), detalleEs('username', "El campo 'username' debe tener entre 3 y 50 caracteres.")]
+        }),
+        R('…el username no se rompió', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Los dos PATCH anteriores fallaron, así que el nombre debió quedar intacto.',
+            tests: [
+                status(200),
+                'pm.test("Sigue con el username bueno", function () { pm.expect(pm.response.json().username).to.eql("renombrado_" + pm.collectionVariables.get("sufijo_prueba")); });'
+            ]
+        }),
+        R('PUT /api/usuarios/:id – reemplazo completo', 'PUT', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Cambia username, password y email de una. SIN rol: el PUT no lo acepta.',
+            body: { username: 'modificado_{{sufijo_prueba}}', password: 'NuevaClave1234', email: 'reemplazado@distribuidora.com' },
+            tests: [status(200), mensajeEs('Usuario actualizado exitosamente')]
+        }),
+        R('Login con la contraseña que cambió el PUT', 'POST', '{{baseUrl}}/api/auth/login', {
+            desc: 'Comprueba que el PUT hasheó la contraseña nueva y que sirve para autenticar.',
+            body: { username: 'modificado_{{sufijo_prueba}}', password: 'NuevaClave1234' },
+            tests: [status(200), 'pm.test("Autentica con la clave nueva", function () { pm.expect(pm.response.json().usuario.rol).to.eql("admin"); });']
+        }),
+        R('PUT /api/usuarios/:id/rol – cambio exitoso', 'PUT', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}/rol', {
+            desc: 'Único camino para cambiar el rol. Acá con admin y un valor del catálogo.',
+            body: { rol: 'lectura' },
+            tests: [status(200), mensajeEs("Rol actualizado a 'lectura' exitosamente")]
+        }),
+        R('…el rol quedó en lectura', 'GET', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            tests: [status(200), 'pm.test("Rol cambiado", function () { pm.expect(pm.response.json().rol).to.eql("lectura"); });']
+        }),
+        R('PATCH /api/usuarios/:id inválido → 400', 'PATCH', '{{baseUrl}}/api/usuarios/abc', {
+            desc: 'leerId() exige un entero positivo.',
+            body: { email: 'algo@ejemplo.com' },
+            tests: [status(400), errorIs('El ID debe ser un número entero positivo.')]
+        }),
+        R('PATCH /api/usuarios/:id inexistente → 404', 'PATCH', '{{baseUrl}}/api/usuarios/999999', {
+            desc: 'Ojo con el orden: la validación del body corre ANTES de buscar el registro.',
+            body: { email: 'algo@ejemplo.com' },
+            tests: [status(404), errorIs('Registro no encontrado.')]
+        }),
+        R('GET /api/usuarios/:id inexistente → 404', 'GET', '{{baseUrl}}/api/usuarios/999999', {
+            tests: [status(404), errorIs('Usuario no encontrado.')]
+        }),
+        R('PUT /api/usuarios/999999/reactivar → 404', 'PUT', '{{baseUrl}}/api/usuarios/999999/reactivar', {
+            tests: [status(404), errorIs('Registro no encontrado.')]
+        }),
+        R('Operador intenta modificar un usuario → 403', 'PATCH', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Cualquier escritura sobre cuentas es solo admin.',
+            conToken: 'token_operador',
+            body: { email: 'hackeador@distribuidora.com' },
+            tests: [status(403), errorIs('No tenés permiso para realizar esta operación.')]
+        }),
+
+        // --------------------------------- limpieza (soft delete) --
+        R('DELETE /api/usuarios/:id – el admin de prueba', 'DELETE', '{{baseUrl}}/api/usuarios/{{id_usuario_admin_prueba}}', {
+            desc: 'Baja lógica: queda activo=false para conservar el historial.',
+            tests: [status(200), mensajeEs('Usuario desactivado exitosamente (no se borra para conservar su historial)')]
+        }),
+        R('DELETE /api/usuarios/:id – el sin-rol de prueba', 'DELETE', '{{baseUrl}}/api/usuarios/{{id_usuario_sinrol_prueba}}', {
+            tests: [status(200)]
         })
     ]
 );

@@ -50,6 +50,10 @@ function armarExpect(actual) {
     });
     chain.a = (t) => { ok(tipo(t), `esperaba tipo ${t}`); return chain; };
     chain.an = chain.a;
+    // .to.exist -> el valor no es null ni undefined
+    Object.defineProperty(chain, 'exist', {
+        get() { ok(actual !== null && actual !== undefined, 'esperaba que existiera'); return chain; }
+    });
     chain.eql = (v) => {
         ok(JSON.stringify(actual) === JSON.stringify(v), `esperaba ${JSON.stringify(v)}`);
         return chain;

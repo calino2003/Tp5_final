@@ -91,13 +91,30 @@ npm run postman:generar   # regenera coleccion_postman.json
 npm run postman:correr    # la ejecuta contra localhost:3000
 ```
 
-- **196 casos / 196 OK**, y se puede re-correr sin problemas.
+- **229 casos / 229 OK**, y se puede re-correr sin problemas (verificado en corridas seguidas).
 - La carpeta **`00 · Auth, login y permisos`** corre **primero**: hace el login
   y guarda `{{token}}`. Todas las demás carpetas mandan
-  `Authorization: Bearer {{token}}` solas.
+  `Authorization: Bearer {{token}}` solas. Ahí adentro están los **55 casos**
+  de la capa de seguridad: login, 401, 403, altas, modificaciones (`PUT` y
+  `PATCH`), cambio de username, cambio de rol, soft delete y los intentos de
+  escalada de privilegios. Para poder re-correrlos, el alta usa un
+  `{{sufijo_prueba}}` distinto en cada corrida y así el `username` no choca con
+  el anterior.
 - Qué es público o privado lo decide `esPublica()` en
   `scripts/generar_coleccion_postman.mjs` (hay que mantenerla sincronizada con
   `src/app.ts`).
+- **La carpeta Auth deja 2 usuarios de prueba desactivados por corrida**
+  (`test_*`, `modificado_*`, `renombrado_*`). Es esperable: el
+  `DELETE /api/usuarios` es *soft delete* (por diseño, igual que empleados),
+  así que la API no permite el borrado físico. No aparecen en los listados,
+  pero si querés dejar la BD impecable:
+  ```sql
+  DELETE FROM usuario
+  WHERE activo = 0
+    AND (username LIKE 'test_%' OR username LIKE 'modificado_%'
+         OR username LIKE 'renombrado_%'
+         OR username IN ('nuevo_admin','sin_rol_de_prueba'));
+  ```
 
 ### A mano (curl / Postman)
 
