@@ -1,6 +1,6 @@
 import type { Schema } from 'express-validator';
 import prisma from '../config/prisma.js';
-import { rol_usuario } from '../generated/prisma/client.js';
+import { rol_usuario } from '../generated/prisma/enums.js';
 import { enteroFiltro, textoFiltro, textoObligatorio, textoOpcional } from './helpers.js';
 
 // ============================================================
